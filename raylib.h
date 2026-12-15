@@ -2,7 +2,12 @@
 #define ZIRAN_RAYLIB_H
 
 /* Portable, CPU-only subset of the raylib 6.2 C interface. */
+#include <stdio.h>
+#include <stdarg.h>
 #include <math.h>
+#define PI 3.14159265358979323846f
+#define DEG2RAD (PI / 180.0f)
+#define RAD2DEG (180.0f / PI)
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -230,7 +235,18 @@ static inline Vector2 GetSplinePointCatmullRom(Vector2 a, Vector2 b, Vector2 c,
                      (t + 4 * t2 - 3 * t3) / 2, (t3 - t2) / 2);
 }
 
+#include "types.h"
 #include "colors.h"
 #include "image.h"
 #include "text.h"
+#include "unicode.h"
+#include "files.h"
+#include "data.h"
+#include "convert.h"
+#include "painting.h"
+#include "camera.h"
+#include "input.h"
+#include "surface.h"
+#include "raster.h"
+#include "shapes.h"
 #endif

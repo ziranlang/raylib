@@ -1,9 +1,35 @@
 {
   "format": 1,
   "name": "ziran/raylib",
-  "license": "BSD-3-Clause",
-  "description": "Portable raylib geometry, color, text and CPU image operations for ZX.",
-  "entries": { "raylib": { "source": "raylib.c", "kind": "library" } },
-  "hosts": { "include": ["raylib.h", "colors.h", "image.h", "text.h"] },
-  "assets": ["LICENSE"]
+  "license": "BSD-3-Clause AND Zlib",
+  "description": "C99 raylib geometry, software rendering, images, text, input and data processing for ZX.",
+  "entries": {
+    "raylib": {
+      "source": "raylib.c",
+      "kind": "library"
+    }
+  },
+  "hosts": {
+    "include": [
+      "raylib.h",
+      "camera.h",
+      "colors.h",
+      "convert.h",
+      "data.h",
+      "files.h",
+      "image.h",
+      "input.h",
+      "painting.h",
+      "raster.h",
+      "shapes.h",
+      "surface.h",
+      "text.h",
+      "types.h",
+      "unicode.h"
+    ]
+  },
+  "assets": [
+    "LICENSE",
+    "RAYLIB-LICENSE"
+  ]
 }

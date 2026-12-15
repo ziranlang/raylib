@@ -75,31 +75,43 @@ static inline void UnloadImageColors(Color *colors) {
   free(colors);
 }
 
-static inline Color *LoadImageColors(Image image) {
-  Color *pixels = zr_pixels(image);
-  int size = GetPixelDataSize(image.width, image.height, image.format);
-  if (!pixels || !size) {
-    return NULL;
-  }
-  Color *copy = malloc(size);
-  if (copy) {
-    memcpy(copy, pixels, size);
-  }
-  return copy;
-}
+static inline Color GetPixelColor(const void *srcPtr, int format);
 
-static inline Image ImageCopy(Image image) {
-  image.data = LoadImageColors(image);
-  image.mipmaps = 1;
-  return image;
-}
-
-static inline Color GetImageColor(Image image, int x, int y) {
-  Color *pixels = zr_pixels(image);
-  if (!pixels || x < 0 || y < 0 || x >= image.width || y >= image.height) {
+static inline Color GetImageColor(Image im, int x, int y) {
+  int step = GetPixelDataSize(1, 1, im.format);
+  if (!im.data || !step || x < 0 || x >= im.width || y < 0 || y >= im.height) {
     return BLANK;
   }
-  return pixels[y * image.width + x];
+  return GetPixelColor((unsigned char *)im.data + (y * im.width + x) * step, im.format);
+}
+
+static inline Color *LoadImageColors(Image im) {
+  int n = GetPixelDataSize(im.width, im.height, 7);
+  if (!IsImageValid(im) || !n) {
+    return NULL;
+  }
+  Color *p = malloc(n);
+  if (p) {
+    if (im.format == 7) {
+      memcpy(p, im.data, n);
+    } else {
+      for (int i = 0; i < im.width * im.height; i++) {
+        p[i] = GetImageColor(im, i % im.width, i / im.width);
+      }
+    }
+  }
+  return p;
+}
+
+static inline Image ImageCopy(Image im) {
+  int n = GetPixelDataSize(im.width, im.height, im.format);
+  void *p = n && im.data ? malloc(n) : NULL;
+  if (p) {
+    memcpy(p, im.data, n);
+  }
+  im.data = p;
+  im.mipmaps = 1;
+  return im;
 }
 
 static inline void ImageClearBackground(Image *image, Color color) {

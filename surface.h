@@ -1,0 +1,380 @@
+/* Offscreen C99 drawing context. An image owns each texture's pixel storage.
+   Render textures expose bottom-left coordinates when read back, as in raylib. */
+typedef struct zr_surface {
+  unsigned int id;
+  Image pixels;
+  bool target;
+  float *depth;
+  struct zr_surface *next;
+} zr_surface;
+
+static zr_surface *zr_surfaces, *zr_active;
+static unsigned int zr_next_id = 2;
+static Image zr_screen;
+static Rectangle zr_clip;
+static bool zr_clipping, zr_camera, zr_space;
+static Camera2D zr_view;
+static Camera3D zr_view3;
+static int zr_log_level = LOG_INFO;
+
+static inline void SetTraceLogLevel(int level) {
+  zr_log_level = level;
+}
+
+typedef void (*TraceLogCallback)(int, const char *, va_list);
+static TraceLogCallback zr_logger;
+
+static inline void SetTraceLogCallback(TraceLogCallback callback) {
+  zr_logger = callback;
+}
+
+static inline void TraceLog(int level, const char *format, ...) {
+  if (level < zr_log_level) {
+    return;
+  }
+  va_list args;
+  va_start(args, format);
+  if (zr_logger) {
+    zr_logger(level, format, args);
+  } else {
+    vfprintf(stderr, format, args);
+    fprintf(stderr, "\n");
+  }
+  va_end(args);
+}
+
+static inline zr_surface *zr_find(unsigned int id) {
+  for (zr_surface *s = zr_surfaces; s; s = s->next) {
+    if (s->id == id) {
+      return s;
+    }
+  }
+  return NULL;
+}
+
+static inline Image zr_canvas(void) {
+  return zr_active ? zr_active->pixels : zr_screen;
+}
+
+static inline Texture2D zr_texture(Image im, bool target) {
+  if (!IsImageValid(im)) {
+    return (Texture2D){0};
+  }
+  zr_surface *s = calloc(1, sizeof(zr_surface));
+  if (!s) {
+    UnloadImage(im);
+    return (Texture2D){0};
+  }
+  if (target) {
+    s->depth = malloc(im.width * im.height * sizeof(float));
+    if (!s->depth) {
+      UnloadImage(im);
+      free(s);
+      return (Texture2D){0};
+    }
+    for (int i = 0; i < im.width * im.height; i++) {
+      s->depth[i] = 1e30f;
+    }
+  }
+  s->pixels = im;
+  s->id = zr_next_id++;
+  s->target = target;
+  s->next = zr_surfaces;
+  zr_surfaces = s;
+  return (Texture2D){s->id, im.width, im.height, im.mipmaps, im.format};
+}
+
+static inline Texture2D LoadTextureFromImage(Image im) {
+  return zr_texture(ImageCopy(im), false);
+}
+
+static inline bool IsTextureValid(Texture2D t) {
+  return t.id > 0 && t.width > 0 && t.height > 0 && t.format > 0 && t.mipmaps > 0;
+}
+
+static inline void UnloadTexture(Texture2D t) {
+  zr_surface **p = &zr_surfaces;
+  while (*p) {
+    zr_surface *s = *p;
+    if (s->id == t.id) {
+      if (zr_active == s) {
+        zr_active = NULL;
+      }
+      *p = s->next;
+      UnloadImage(s->pixels);
+      free(s->depth);
+      free(s);
+      return;
+    }
+    p = &s->next;
+  }
+}
+
+static inline Image LoadImageFromTexture(Texture2D t) {
+  zr_surface *s = zr_find(t.id);
+  if (!s) {
+    return (Image){0};
+  }
+  Image im = ImageCopy(s->pixels);
+  if (s->target) {
+    ImageFlipVertical(&im);
+  }
+  return im;
+}
+
+static inline RenderTexture2D LoadRenderTextureEx(int w, int h, int format) {
+  RenderTexture2D r = {0};
+  if (format < 1 || format > 7) {
+    return r;
+  }
+  Image im = GenImageColor(w, h, BLANK);
+  ImageFormat(&im, format);
+  if (im.format != format) {
+    UnloadImage(im);
+    return r;
+  }
+  r.texture = zr_texture(im, true);
+  if (r.texture.id) {
+    r.id = r.texture.id;
+    r.depth = (Texture2D){zr_next_id++, w, h, 1, 19};
+  }
+  return r;
+}
+
+static inline RenderTexture2D LoadRenderTexture(int w, int h) {
+  return LoadRenderTextureEx(w, h, 7);
+}
+
+static inline bool IsRenderTextureValid(RenderTexture2D r) {
+  return r.id && IsTextureValid(r.texture) && r.depth.id;
+}
+
+static inline void UnloadRenderTexture(RenderTexture2D r) {
+  UnloadTexture(r.texture);
+}
+
+static inline void UpdateTextureRec(Texture2D t, Rectangle rec, const void *p) {
+  zr_surface *s = zr_find(t.id);
+  if (!s || !p) {
+    return;
+  }
+  Image im = s->pixels;
+  int x = rec.x, y = rec.y, w = rec.width, h = rec.height,
+      step = GetPixelDataSize(1, 1, im.format);
+  if (x < 0 || y < 0 || w < 1 || h < 1 || w > im.width - x || h > im.height - y) {
+    return;
+  }
+  for (int j = 0; j < h; j++) {
+    int row = s->target ? im.height - y - j - 1 : y + j;
+    memcpy((unsigned char *)im.data + (row * im.width + x) * step,
+           (const unsigned char *)p + j * w * step, w * step);
+  }
+}
+
+static inline void UpdateTexture(Texture2D t, const void *pixels) {
+  UpdateTextureRec(t, (Rectangle){0, 0, t.width, t.height}, pixels);
+}
+
+static inline void BeginTextureMode(RenderTexture2D r) {
+  zr_surface *s = zr_find(r.texture.id);
+  if (s && s->target) {
+    zr_active = s;
+  }
+}
+
+static inline void EndTextureMode(void) {
+  zr_active = NULL;
+}
+
+static inline void BeginScissorMode(int x, int y, int w, int h) {
+  zr_clip = (Rectangle){x, y, w, h};
+  zr_clipping = true;
+}
+
+static inline void EndScissorMode(void) {
+  zr_clipping = false;
+}
+
+static inline void BeginMode2D(Camera2D camera) {
+  zr_view = camera;
+  zr_camera = true;
+}
+
+static inline void EndMode2D(void) {
+  zr_camera = false;
+}
+
+static inline void BeginMode3D(Camera3D camera) {
+  zr_view3 = camera;
+  zr_space = true;
+}
+
+static inline void EndMode3D(void) {
+  zr_space = false;
+}
+
+static inline void ClearBackground(Color c) {
+  Image im = zr_canvas();
+  if (!zr_clipping && im.format == 7) {
+    ImageClearBackground(&im, c);
+  } else {
+    for (int y = 0; y < im.height; y++) {
+      for (int x = 0; x < im.width; x++) {
+        if (!zr_clipping || CheckCollisionPointRec((Vector2){x, y}, zr_clip)) {
+          SetPixelColor((unsigned char *)im.data +
+                            (y * im.width + x) * GetPixelDataSize(1, 1, im.format),
+                        c, im.format);
+        }
+      }
+    }
+  }
+  if (zr_active) {
+    for (int i = 0; i < im.width * im.height; i++) {
+      zr_active->depth[i] = 1e30f;
+    }
+  }
+}
+
+static inline void SetConfigFlags(unsigned int flags) {
+  CORE.Window.flags |= flags;
+}
+
+static inline bool IsWindowState(unsigned int flag) {
+  return (CORE.Window.flags & flag) == flag;
+}
+
+static inline bool IsWindowHidden(void) {
+  return IsWindowState(FLAG_WINDOW_HIDDEN);
+}
+
+static inline bool IsWindowReady(void) {
+  return CORE.Window.ready;
+}
+
+static inline bool WindowShouldClose(void) {
+  return CORE.Window.shouldClose || !IsWindowReady();
+}
+
+static inline int GetScreenWidth(void) {
+  return zr_screen.width;
+}
+
+static inline int GetScreenHeight(void) {
+  return zr_screen.height;
+}
+
+static inline int GetRenderWidth(void) {
+  return zr_canvas().width;
+}
+
+static inline int GetRenderHeight(void) {
+  return zr_canvas().height;
+}
+
+static inline bool IsWindowResized(void) {
+  return CORE.Window.resizedLastFrame;
+}
+
+static inline void SetWindowSize(int width, int height) {
+  if (!IsWindowReady()) {
+    return;
+  }
+  Image next = GenImageColor(width, height, BLACK);
+  if (!next.data) {
+    return;
+  }
+  zr_replace_image(&zr_screen, next);
+  CORE.Window.resizedLastFrame = true;
+}
+
+static inline void InitWindow(int width, int height, const char *title) {
+  if (IsWindowReady()) {
+    return;
+  }
+  if (!IsWindowHidden()) {
+    TraceLog(LOG_ERROR, "ZX requires FLAG_WINDOW_HIDDEN for an offscreen surface");
+    return;
+  }
+  zr_screen = GenImageColor(width, height, BLACK);
+  CORE.Window.ready = IsImageValid(zr_screen);
+  CORE.Window.title = title;
+  CORE.Window.shouldClose = false;
+  CORE.Input.Mouse.scale = (Vector2){1, 1};
+  CORE.Input.Mouse.currentPosition = (Vector2){width / 2, height / 2};
+  CORE.Input.Keyboard.exitKey = KEY_ESCAPE;
+  GESTURES.enabledFlags = 0xffffffffU;
+}
+
+static inline void CloseWindow(void) {
+  while (zr_surfaces) {
+    Texture2D t = {0};
+    t.id = zr_surfaces->id;
+    UnloadTexture(t);
+  }
+  UnloadImage(zr_screen);
+  zr_screen = (Image){0};
+  memset(&CORE, 0, sizeof(CORE));
+  zr_clipping = false;
+  zr_camera = false;
+  zr_space = false;
+  GESTURES.current = 0;
+}
+
+static inline Image LoadImageFromScreen(void) {
+  return ImageCopy(zr_screen);
+}
+
+static inline Vector2 GetWorldToScreen(Vector3 p, Camera camera) {
+  return GetWorldToScreenEx(p, camera, GetScreenWidth(), GetScreenHeight());
+}
+
+static inline Ray GetScreenToWorldRay(Vector2 p, Camera camera) {
+  return GetScreenToWorldRayEx(p, camera, GetScreenWidth(), GetScreenHeight());
+}
+
+static inline void SetGesturesEnabled(unsigned int flags) {
+  GESTURES.enabledFlags = flags;
+}
+
+static inline int GetGestureDetected(void) {
+  return GESTURES.current & GESTURES.enabledFlags;
+}
+
+static inline bool IsGestureDetected(unsigned int gesture) {
+  return (unsigned int)GetGestureDetected() == gesture;
+}
+
+static inline void SetMousePosition(int x, int y) {
+  CORE.Input.Mouse.currentPosition = (Vector2){x, y};
+}
+
+static inline void PollInputEvents(void) {
+  CORE.Window.resizedLastFrame = false;
+  CORE.Input.Keyboard.keyPressedQueueCount = 0;
+  CORE.Input.Keyboard.charPressedQueueCount = 0;
+  memcpy(CORE.Input.Keyboard.previousKeyState, CORE.Input.Keyboard.currentKeyState,
+         sizeof(CORE.Input.Keyboard.currentKeyState));
+  memset(CORE.Input.Keyboard.keyRepeatInFrame, 0,
+         sizeof(CORE.Input.Keyboard.keyRepeatInFrame));
+  memcpy(CORE.Input.Mouse.previousButtonState, CORE.Input.Mouse.currentButtonState,
+         sizeof(CORE.Input.Mouse.currentButtonState));
+  CORE.Input.Mouse.previousPosition = CORE.Input.Mouse.currentPosition;
+  CORE.Input.Mouse.previousWheelMove = CORE.Input.Mouse.currentWheelMove;
+  CORE.Input.Mouse.currentWheelMove = (Vector2){0};
+  memcpy(CORE.Input.Touch.previousTouchState, CORE.Input.Touch.currentTouchState,
+         sizeof(CORE.Input.Touch.currentTouchState));
+  memset(CORE.Input.Gamepad.ready, 0, sizeof(CORE.Input.Gamepad.ready));
+  CORE.Input.Touch.position[0] = CORE.Input.Mouse.currentPosition;
+  GESTURES.current = 0;
+}
+
+static inline void BeginDrawing(void) {
+  zr_camera = false;
+  zr_space = false;
+  zr_active = NULL;
+}
+
+static inline void EndDrawing(void) {
+  CORE.Time.frameCounter++;
+  PollInputEvents();
+}

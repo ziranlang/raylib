@@ -18,13 +18,24 @@ int main(void) {
 }
 ```
 
-The header provides geometry, camera transforms, splines, colors, in-memory
-RGBA8 images, byte-oriented text helpers and POSIX path operations. Free owned
-images with `UnloadImage` and pixel copies with `UnloadImageColors`. Text case
-and substring helpers use 1024-byte scratch buffers. The module has no window,
-GPU, input or audio provider. The typed ZX entry exposes `CheckCollisionRecs`
-and `ColorLerpRGBA` for cross-language callers. The latter takes two unsigned
-packed RGBA values and an interpolation factor.
+The C99 header supports CPU images, texture readback, 2D and 3D primitives,
+camera transforms, collision queries, UTF-8, caller-supplied font atlases,
+files, checksums, PCM wave data and replayed input. Source adapted from
+raylib is marked and distributed under `RAYLIB-LICENSE`.
+
+Use `SetConfigFlags(FLAG_WINDOW_HIDDEN)` before `InitWindow` to allocate a
+software framebuffer. Visible windows, hardware input, GPU shaders and audio
+playback are unavailable. Use `PlayAutomationEvent` to inject events and
+`PollInputEvents` to advance the frame. Keep drawing and state in one C
+translation unit. The software renderer uses pixel centers and interpolated
+colors. Edge pixels and float rounding may differ from OpenGL. Use RGBA8
+for drawing, transformations and texture readback. `ImageResize` uses bilinear
+interpolation. Free owned images, textures and render textures with their
+matching unload functions. C stdio uses the ZX image's file namespace.
+
+The typed ZX entry exposes `CheckCollisionRecs` and `ColorLerpRGBA` for
+cross-language callers. The latter takes two unsigned packed RGBA values and
+an interpolation factor.
 
 Run `npm run coverage:raylib` in the Ziran checkout to compare the C interface
 with upstream. The report counts all public functions in the pinned header.
