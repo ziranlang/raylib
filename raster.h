@@ -89,7 +89,14 @@ static inline void zr_fragment(Image im, int x, int y, float z, Color c) {
     zr_active->depth[index] = z;
   }
   if (c.a != 255) {
-    c = ColorAlphaBlend(GetImageColor(im, x, y), c, WHITE);
+    /* The default render blend applies SRC_ALPHA and ONE_MINUS_SRC_ALPHA
+       to all four channels, including the destination alpha channel. */
+    Color dst = GetImageColor(im, x, y);
+    int alpha = c.a, rest = 255 - alpha;
+    c.r = (c.r * alpha + dst.r * rest + 127) / 255;
+    c.g = (c.g * alpha + dst.g * rest + 127) / 255;
+    c.b = (c.b * alpha + dst.b * rest + 127) / 255;
+    c.a = (alpha * alpha + dst.a * rest + 127) / 255;
   }
   if (im.format == 7) {
     ((Color *)im.data)[index] = c;
