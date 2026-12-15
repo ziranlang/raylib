@@ -89,6 +89,68 @@ static inline Texture2D LoadTextureFromImage(Image im) {
   return zr_texture(ImageCopy(im), false);
 }
 
+typedef enum {
+  CUBEMAP_LAYOUT_AUTO_DETECT = 0,
+  CUBEMAP_LAYOUT_LINE_VERTICAL,
+  CUBEMAP_LAYOUT_LINE_HORIZONTAL,
+  CUBEMAP_LAYOUT_CROSS_THREE_BY_FOUR,
+  CUBEMAP_LAYOUT_CROSS_FOUR_BY_THREE
+} CubemapLayout;
+
+/* Store faces in +X, -X, +Y, -Y, +Z, -Z order. Each cell index is
+ * relative to the source grid, read left to right, top to bottom. */
+static inline TextureCubemap LoadTextureCubemap(Image image, int layout) {
+  static const int columns[] = {0, 1, 6, 3, 4};
+  static const int rows[] = {0, 6, 1, 4, 3};
+  static const int tall[] = {4, 10, 1, 7, 3, 5};
+  static const int wide[] = {6, 4, 1, 9, 5, 7};
+  if (!IsImageValid(image) ||
+      !GetPixelDataSize(image.width, image.height, image.format)) {
+    return (TextureCubemap){0};
+  }
+  if (layout == CUBEMAP_LAYOUT_AUTO_DETECT) {
+    for (int i = 1; i <= CUBEMAP_LAYOUT_CROSS_FOUR_BY_THREE; i++) {
+      if (image.width % columns[i] == 0 && image.height % rows[i] == 0 &&
+          image.width / columns[i] == image.height / rows[i]) {
+        layout = i;
+        break;
+      }
+    }
+  }
+  if (layout < CUBEMAP_LAYOUT_LINE_VERTICAL ||
+      layout > CUBEMAP_LAYOUT_CROSS_FOUR_BY_THREE) {
+    return (TextureCubemap){0};
+  }
+  int size = image.width / columns[layout];
+  if (size <= 0 || image.width % columns[layout] || image.height % rows[layout] ||
+      size != image.height / rows[layout]) {
+    return (TextureCubemap){0};
+  }
+  int stride = GetPixelDataSize(size, 1, image.format);
+  int pitch = stride * columns[layout];
+  Image strip = {malloc(6 * size * stride), size, 6 * size, 1, image.format};
+  if (!strip.data) {
+    return (TextureCubemap){0};
+  }
+  for (int face = 0; face < 6; face++) {
+    int cell = layout == CUBEMAP_LAYOUT_CROSS_THREE_BY_FOUR   ? tall[face]
+               : layout == CUBEMAP_LAYOUT_CROSS_FOUR_BY_THREE ? wide[face]
+                                                              : face;
+    int offset =
+        (cell / columns[layout]) * size * pitch + (cell % columns[layout]) * stride;
+    for (int y = 0; y < size; y++) {
+      memcpy((unsigned char *)strip.data + (face * size + y) * stride,
+             (unsigned char *)image.data + offset + y * pitch, stride);
+    }
+  }
+  if (image.mipmaps > 1) {
+    ImageMipmaps(&strip);
+  }
+  TextureCubemap cube = zr_texture(strip, false);
+  cube.height = cube.width;
+  return cube;
+}
+
 static inline void SetTextureFilter(Texture2D texture, int filter) {
   zr_surface *s = zr_find(texture.id);
   if (s && filter >= TEXTURE_FILTER_POINT && filter <= TEXTURE_FILTER_TRILINEAR) {

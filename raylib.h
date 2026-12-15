@@ -257,6 +257,7 @@ static inline Vector2 GetSplinePointCatmullRom(Vector2 a, Vector2 b, Vector2 c,
 #include "unicode.h"
 #include "files.h"
 #include "data.h"
+#include "directories.h"
 #include "wave.h"
 #include "compression.h"
 #include "convert.h"

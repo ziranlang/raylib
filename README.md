@@ -49,9 +49,20 @@ translation unit. The software renderer uses pixel centers and interpolated
 colors. Edge pixels and float rounding may differ from OpenGL. Use RGBA8
 for drawing, transformations and texture readback. `ImageResize` uses bilinear
 interpolation. Free owned images, textures and render textures with their
-matching unload functions. C stdio uses the ZX image's file namespace.
+matching unload functions. `LoadTextureCubemap` reads horizontal or vertical
+strips and both cross layouts. The software texture stores the six square
+faces in +X, −X, +Y, −Y, +Z, −Z order. `GenImagePerlinNoise` creates a
+six-octave grayscale image with an offset and scale.
 
-`LoadImage` and `LoadImageFromMemory` read non-interlaced 8-bit PNG images.
+C stdio uses the ZX image's file namespace. Its application directory is
+the image root. Use `MakeDirectory` and `ChangeDirectory` to manage paths inside
+that image. `LoadDirectoryFilesEx` accepts extension lists, `*.*`, `FILES*`
+and `DIRS*`. Release its result with `UnloadDirectoryFiles`. Standalone Linux
+programs use the process working directory and filesystem.
+
+`LoadImage` and `LoadImageFromMemory` read non-interlaced 8-bit PNG images
+and GIFs. `LoadImageAnim` and `LoadImageAnimFromMemory` return the frame count
+and consecutive composited RGBA8 frames for GIFs.
 `ExportImageToMemory` writes PNG and `ExportImage` also writes BMP, TGA and raw
 pixels. `LoadFont` reads PNG sprite sheets with magenta separators. Use
 `LoadFontFromImage` for custom separators and starting codepoints.

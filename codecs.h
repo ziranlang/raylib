@@ -1,6 +1,7 @@
 /* The software image path uses the SDK's raster and zip implementations. */
 #define ZR_PORTABLE
 #include "../raster/encode.h"
+#include "../raster/gif.h"
 #undef ZR_PORTABLE
 
 static inline uint8_t *zr_compress_png(const uint8_t *bytes, size_t n, size_t *size) {
@@ -208,10 +209,23 @@ static inline Image zr_decode_png(const unsigned char *bytes, int length) {
                                     : outChannels};
 }
 
+static inline Image zr_load_gif(const unsigned char *bytes, int length, int *frames) {
+  int w = 0, h = 0;
+  unsigned char *data = frames ? zr_gif_decode(bytes, length, &w, &h, frames)
+                               : zr_gif_first(bytes, length, &w, &h);
+  if (!data) {
+    return (Image){0};
+  }
+  return (Image){data, w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+}
+
 static inline Image LoadImageFromMemory(const char *type, const unsigned char *bytes,
                                         int length) {
   if (!bytes || length <= 0) {
     return (Image){0};
+  }
+  if (type && TextIsEqual(TextToLower(type), ".gif")) {
+    return zr_load_gif(bytes, length, NULL);
   }
   if (!type || TextIsEqual(TextToLower(type), ".png")) {
     return zr_decode_png(bytes, length);
@@ -244,4 +258,36 @@ static inline void TakeScreenshot(const char *path) {
   Image image = LoadImageFromScreen();
   ExportImage(image, path);
   UnloadImage(image);
+}
+
+static inline Image LoadImageAnimFromMemory(const char *type,
+                                            const unsigned char *bytes, int length,
+                                            int *frames) {
+  if (!frames || !type || !bytes || length <= 0) {
+    return (Image){0};
+  }
+  if (TextIsEqual(TextToLower(type), ".gif")) {
+    return zr_load_gif(bytes, length, frames);
+  }
+  *frames = 1;
+  return LoadImageFromMemory(type, bytes, length);
+}
+
+static inline Image LoadImageAnim(const char *fileName, int *frames) {
+  if (!frames || !fileName) {
+    return (Image){0};
+  }
+  if (!IsFileExtension(fileName, ".gif")) {
+    *frames = 1;
+    return LoadImage(fileName);
+  }
+  *frames = 0;
+  int size = 0;
+  unsigned char *data = LoadFileData(fileName, &size);
+  if (!data) {
+    return (Image){0};
+  }
+  Image result = zr_load_gif(data, size, frames);
+  UnloadFileData(data);
+  return result;
 }

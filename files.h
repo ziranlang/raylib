@@ -8,18 +8,14 @@ static inline bool FileExists(const char *path) {
   struct stat info;
   return path && stat(path, &info) == 0;
 #else
-  FILE *file = path ? fopen(path, "rb") : NULL;
-  if (!file) {
-    return false;
-  }
-  fclose(file);
-  return true;
+  return __c_stat(path) != NULL;
 #endif
 }
 
 static inline bool IsPathFile(const char *path) {
 #ifdef ZIRAN_STDIO_H
-  return FileExists(path);
+  __c_file *file = __c_stat(path);
+  return file && !file->directory;
 #else
   struct stat info;
   if (!path || stat(path, &info) != 0) {
@@ -142,21 +138,6 @@ static inline int FileRename(const char *from, const char *to) {
 
 static inline int FileRemove(const char *path) {
   return remove(path);
-}
-
-static inline int FileCopy(const char *from, const char *to) {
-  int n;
-  unsigned char *data = LoadFileData(from, &n);
-  if (!data) {
-    return -1;
-  }
-  int status = SaveFileData(to, data, n) ? 0 : -1;
-  free(data);
-  return status;
-}
-
-static inline int FileMove(const char *from, const char *to) {
-  return rename(from, to);
 }
 
 static inline int FileTextFindIndex(const char *path, const char *search) {
