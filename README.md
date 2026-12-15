@@ -36,8 +36,13 @@ raylib is marked and distributed under `RAYLIB-LICENSE`.
 `UploadMesh` copies vertex streams into the software renderer. Change them
 with `UpdateMeshBuffer`. `LoadModelFromMesh` takes ownership of a mesh.
 `LoadModel` reads Wavefront OBJ geometry and MTL materials. Draw solid or
-wireframe models with the built-in texture and color pipeline. `UnloadModel`
-releases mesh storage and material maps. Unload shared textures separately.
+wireframe models with the built-in texture and color pipeline. Inspect the
+shader from `LoadMaterialDefault` with `IsShaderValid`, `GetShaderLocation`
+and `GetShaderLocationAttrib`. Its vertex inputs are `vertexPosition`,
+`vertexTexCoord` and `vertexColor`. Its uniforms are `mvp`, `texture0` and
+`colDiffuse`. Unused locations are −1. Custom GLSL programs are unsupported.
+`UnloadModel` releases mesh storage and material maps. Unload shared textures
+separately.
 `LoadModelAnimations` reads IQM v2 animation clips. `UpdateModelAnimationEx`
 blends two clips on a supplied skeleton and applies vertex skinning.
 

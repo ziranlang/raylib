@@ -5,6 +5,42 @@ typedef struct Shader {
   int *locs;
 } Shader;
 
+typedef enum {
+  SHADER_LOC_VERTEX_POSITION = 0,
+  SHADER_LOC_VERTEX_TEXCOORD01,
+  SHADER_LOC_VERTEX_TEXCOORD02,
+  SHADER_LOC_VERTEX_NORMAL,
+  SHADER_LOC_VERTEX_TANGENT,
+  SHADER_LOC_VERTEX_COLOR,
+  SHADER_LOC_MATRIX_MVP,
+  SHADER_LOC_MATRIX_VIEW,
+  SHADER_LOC_MATRIX_PROJECTION,
+  SHADER_LOC_MATRIX_MODEL,
+  SHADER_LOC_MATRIX_NORMAL,
+  SHADER_LOC_VECTOR_VIEW,
+  SHADER_LOC_COLOR_DIFFUSE,
+  SHADER_LOC_COLOR_SPECULAR,
+  SHADER_LOC_COLOR_AMBIENT,
+  SHADER_LOC_MAP_ALBEDO,
+  SHADER_LOC_MAP_METALNESS,
+  SHADER_LOC_MAP_NORMAL,
+  SHADER_LOC_MAP_ROUGHNESS,
+  SHADER_LOC_MAP_OCCLUSION,
+  SHADER_LOC_MAP_EMISSION,
+  SHADER_LOC_MAP_HEIGHT,
+  SHADER_LOC_MAP_CUBEMAP,
+  SHADER_LOC_MAP_IRRADIANCE,
+  SHADER_LOC_MAP_PREFILTER,
+  SHADER_LOC_MAP_BRDF,
+  SHADER_LOC_VERTEX_BONEIDS,
+  SHADER_LOC_VERTEX_BONEWEIGHTS,
+  SHADER_LOC_MATRIX_BONETRANSFORMS,
+  SHADER_LOC_VERTEX_INSTANCETRANSFORM
+} ShaderLocationIndex;
+
+#define SHADER_LOC_MAP_DIFFUSE SHADER_LOC_MAP_ALBEDO
+#define SHADER_LOC_MAP_SPECULAR SHADER_LOC_MAP_METALNESS
+
 typedef struct MaterialMap {
   Texture2D texture;
   Color color;
@@ -107,15 +143,19 @@ static inline void zr_dispose_mesh(unsigned int id) {
   }
 }
 
+/* The default program consumes the same attribute slots as UploadMesh.
+ * Uniform locations belong to a separate namespace. */
+enum { ZR_POSITION = 0, ZR_TEXCOORD = 1, ZR_COLOR = 3 };
+
 static inline void *zr_mesh_attr(Mesh m, int slot) {
   switch (slot) {
-  case 0:
+  case ZR_POSITION:
     return m.vertices;
-  case 1:
+  case ZR_TEXCOORD:
     return m.texcoords;
   case 2:
     return m.normals;
-  case 3:
+  case ZR_COLOR:
     return m.colors;
   case 4:
     return m.tangents;
@@ -167,16 +207,16 @@ static inline void UploadMesh(Mesh *mesh, bool dynamic) {
     p->sizes[i] = bytes;
     ids[i] = ++zr_buffer_serial;
     switch (i) {
-    case 0:
+    case ZR_POSITION:
       p->mesh.vertices = dst;
       break;
-    case 1:
+    case ZR_TEXCOORD:
       p->mesh.texcoords = dst;
       break;
     case 2:
       p->mesh.normals = dst;
       break;
-    case 3:
+    case ZR_COLOR:
       p->mesh.colors = dst;
       break;
     case 4:
@@ -234,13 +274,76 @@ static inline void UpdateMeshBuffer(Mesh mesh, int index, const void *data,
 /* Shader 1 is the built-in modulated texture pipeline in raster.h. */
 enum { ZR_TEXTURE_PROGRAM = 1, ZR_MATERIAL_MAPS = 12 };
 
+typedef struct zr_binding {
+  const char *name;
+  int index, location;
+} zr_binding;
+
+static const zr_binding zr_bindings[] = {
+    {"vertexPosition", SHADER_LOC_VERTEX_POSITION, ZR_POSITION},
+    {"vertexTexCoord", SHADER_LOC_VERTEX_TEXCOORD01, ZR_TEXCOORD},
+    {"vertexColor", SHADER_LOC_VERTEX_COLOR, ZR_COLOR},
+    {"mvp", SHADER_LOC_MATRIX_MVP, 0},
+    {"texture0", SHADER_LOC_MAP_ALBEDO, 1},
+    {"colDiffuse", SHADER_LOC_COLOR_DIFFUSE, 2},
+};
+
+static inline Shader zr_texture_shader(void) {
+  static int locations[32];
+  static bool initialized;
+  if (!initialized) {
+    for (int i = 0; i < 32; i++) {
+      locations[i] = -1;
+    }
+    for (unsigned i = 0; i < sizeof(zr_bindings) / sizeof(zr_bindings[0]); i++) {
+      locations[zr_bindings[i].index] = zr_bindings[i].location;
+    }
+    initialized = true;
+  }
+  return (Shader){ZR_TEXTURE_PROGRAM, locations};
+}
+
+static inline bool IsShaderValid(Shader shader) {
+  return shader.id > 0 && shader.locs != NULL;
+}
+
+static inline int zr_shader_location(Shader shader, const char *name, bool attribute) {
+  if (shader.id != ZR_TEXTURE_PROGRAM || !name) {
+    return -1;
+  }
+  for (unsigned i = 0; i < sizeof(zr_bindings) / sizeof(zr_bindings[0]); i++) {
+    const zr_binding *b = &zr_bindings[i];
+    if (attribute != (b->index <= SHADER_LOC_VERTEX_COLOR)) {
+      continue;
+    }
+    if (!strcmp(name, b->name)) {
+      return b->location;
+    }
+    if (!attribute) {
+      size_t n = strlen(b->name);
+      if (!strncmp(name, b->name, n) && !strcmp(name + n, "[0]")) {
+        return b->location;
+      }
+    }
+  }
+  return -1;
+}
+
+static inline int GetShaderLocation(Shader shader, const char *uniformName) {
+  return zr_shader_location(shader, uniformName, false);
+}
+
+static inline int GetShaderLocationAttrib(Shader shader, const char *attribName) {
+  return zr_shader_location(shader, attribName, true);
+}
+
 static inline Material LoadMaterialDefault(void) {
   Material m = {0};
   m.maps = calloc(ZR_MATERIAL_MAPS, sizeof(MaterialMap));
   if (!m.maps) {
     return m;
   }
-  m.shader.id = ZR_TEXTURE_PROGRAM;
+  m.shader = zr_texture_shader();
   m.maps[MATERIAL_MAP_ALBEDO].color = WHITE;
   m.maps[MATERIAL_MAP_ALBEDO].texture =
       (Texture2D){1, 1, 1, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
