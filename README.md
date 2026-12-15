@@ -115,6 +115,13 @@ may withhold identifiers. A custom browser mapping requires vendor and product
 IDs and a USB GUID with version zero. Use `platform:Web` for browser-only
 records or omit `platform` for a mapping shared with Linux.
 
+Use `SetGamepadVibration` after polling a connected controller. Motor strengths
+are clamped to 0–1 and positive durations to two seconds. Linux sends the
+left motor to SDL's low-frequency channel and the right to its high-frequency
+channel. The web adapter follows raylib's browser ordering, with the left
+motor on the weak actuator and the right on the strong actuator. Browser
+support and permission depend on the controller and context.
+
 `SetWindowIcons` accepts an array of RGBA8 images and replaces the X11 window
 icon list or the browser canvas's favicon links. The combined list including
 two size fields per image must fit in 4,194,304 words. `SetExitKey` changes

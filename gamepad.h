@@ -105,6 +105,39 @@ static inline int SetGamepadMappings(const char *text) {
   return 1;
 }
 
+static inline zx_value zr_gamepad_effect(float leftMotor, float rightMotor,
+                                         float duration) {
+  leftMotor = zr_clamp(leftMotor, 0, 1);
+  rightMotor = zr_clamp(rightMotor, 0, 1);
+  duration = zr_clamp(duration, 0, 2);
+  zx_value motors = zx_array();
+  zx_value platform = zr_window_query("gamepadPlatform", 0, 0);
+  // raylib's Web backend assigns the left motor to the weak actuator.
+  if (zxv_equal(platform, zxv_string("Web"))) {
+    zx_set(motors, 0, rightMotor);
+    zx_set(motors, 1, leftMotor);
+  } else {
+    // raylib truncates the two SDL amplitudes to unsigned 16-bit values.
+    zx_set(motors, 0, (int)(leftMotor * 65535.0f) / 65535.0);
+    zx_set(motors, 1, (int)(rightMotor * 65535.0f) / 65535.0);
+  }
+  zx_set(motors, 2, duration * 1000.0f);
+  return motors;
+}
+
+static inline void SetGamepadVibration(int gamepad, float leftMotor, float rightMotor,
+                                       float duration) {
+  if (!zr_host_window || !IsGamepadAvailable(gamepad) || !(duration > 0) ||
+      !isfinite(leftMotor) || !isfinite(rightMotor)) {
+    return;
+  }
+  zx_value motors = zr_gamepad_effect(leftMotor, rightMotor, duration);
+  if (zxv_equal(zr_window_request("gamepadVibrate", gamepad, 0, motors),
+                zxv_boolean(0))) {
+    TraceLog(LOG_WARNING, "Could not start gamepad vibration");
+  }
+}
+
 typedef struct {
   char guid[33], name[64];
   float axes[64];
