@@ -84,8 +84,9 @@ static inline void SeekMusicStream(Music music, float position) {
     return;
   }
   zr_stream_reset(b);
-  b->origin =
-      floor(zr_clamp(position, 0, GetMusicTimeLength(music)) * music.stream.sampleRate);
+  /* raylib tracks the requested frame independently of the decoder cursor. */
+  float frame = position * music.stream.sampleRate;
+  b->origin = isfinite(frame) && frame > 0 ? floor(frame) : 0;
 }
 
 static inline float GetMusicTimePlayed(Music music) {
@@ -95,9 +96,6 @@ static inline float GetMusicTimePlayed(Music music) {
   }
   zr_stream_poll(b);
   double frame = b->origin + b->consumed * b->frames / b->outputFrames;
-  if (!music.looping && frame >= music.frameCount) {
-    return GetMusicTimeLength(music);
-  }
   return fmod(frame, music.frameCount) / music.stream.sampleRate;
 }
 
@@ -109,7 +107,8 @@ static inline void UpdateMusicStream(Music music) {
   }
   int stride = stream.channels * (stream.sampleSize / 8);
   for (int i = 0; i < 2 && IsAudioStreamProcessed(stream); i++) {
-    double start = b->origin + b->submitted / b->outputFrames * b->frames;
+    double start =
+        fmin(b->origin, music.frameCount) + b->submitted / b->outputFrames * b->frames;
     if (!music.looping && start >= music.frameCount) {
       if (!b->queued) {
         StopMusicStream(music);
