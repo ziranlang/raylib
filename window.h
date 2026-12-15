@@ -1,6 +1,7 @@
 /* Only the optional host service touches an OS window. Hidden surfaces remain
  * usable with no display, service or event loop. */
 #include <zx.h>
+#include <limits.h>
 static bool zr_host_window;
 
 static inline zx_value zr_window_request(const char *operation, int x, int y,
@@ -397,6 +398,53 @@ static inline const char *GetKeyName(int key) {
   return NULL;
 }
 
+/* Publish a drop only once the whole batch has arrived. The returned list is
+ * borrowed until unload, the next completed drop or window close. */
+static FilePathList zr_dropped;
+static zr_listing zr_pending_drop;
+
+static inline bool IsFileDropped(void) {
+  return zr_dropped.count != 0;
+}
+
+static inline FilePathList LoadDroppedFiles(void) {
+  return zr_dropped;
+}
+
+static inline void UnloadDroppedFiles(FilePathList files) {
+  if (files.paths && files.paths == zr_dropped.paths) {
+    UnloadDirectoryFiles(zr_dropped);
+    zr_dropped = (FilePathList){0};
+  }
+}
+
+static inline void zr_clear_pending_drop(void) {
+  UnloadDirectoryFiles(zr_pending_drop.list);
+  zr_pending_drop = (zr_listing){0};
+}
+
+static inline void zr_drop_event(int phase, zx_value value) {
+  if (phase == 0) {
+    zr_clear_pending_drop();
+    zr_pending_drop.collect = true;
+  } else if (phase == 1 && zr_pending_drop.collect) {
+    /* Each UTF-16 unit needs at most three UTF-8 bytes. */
+    int units = zxv_is_string(value) ? zx_length(value) : 0;
+    int size = units > 0 && units <= (INT_MAX - 1) / 3 ? 3 * units + 1 : 0;
+    char *path = size ? malloc(size) : NULL;
+    if (!path || !zr_window_string(value, path, size) ||
+        !zr_list_add(&zr_pending_drop, path, false)) {
+      zr_clear_pending_drop();
+      TraceLog(LOG_WARNING, "Could not receive dropped file paths");
+    }
+    free(path);
+  } else if (phase == 2 && zr_pending_drop.list.count) {
+    UnloadDroppedFiles(zr_dropped);
+    zr_dropped = zr_pending_drop.list;
+    zr_pending_drop = (zr_listing){0};
+  }
+}
+
 static inline void zr_poll_window(void) {
   if (!zr_host_window) {
     return;
@@ -442,6 +490,8 @@ static inline void zr_poll_window(void) {
           }
         }
       }
+    } else if (kind == 10) {
+      zr_drop_event(x, zx_get(event, 2));
     } else if (kind == 9) {
       CORE.Input.Mouse.cursorLocked = false;
       ShowCursor();

@@ -94,6 +94,12 @@ single screen and omits physical dimensions, refresh rate and device name.
 icon list or the browser canvas's favicon links. The combined list including
 two size fields per image must fit in 4,194,304 words. `SetExitKey` changes
 which key asks the application to close when events are polled.
+After `PollInputEvents`, check `IsFileDropped()` and call `LoadDroppedFiles()`
+to borrow the current `FilePathList`. Linux provides file paths. Browsers
+provide names only. These events do not import file contents into ZX storage.
+Call `UnloadDroppedFiles(files)` to release the list and clear the drop flag.
+The next completed drop or `CloseWindow()` also invalidates the list.
+
 Native window manager operations such as minimize, maximize, fullscreen and
 blocking event waits are Linux only. GPU shaders remain unsupported.
 

@@ -461,6 +461,8 @@ static inline void zr_close_shaders(void);
 static inline void CloseWindow(void) {
 #if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
   if (zr_host_window) {
+    zr_clear_pending_drop();
+    UnloadDroppedFiles(zr_dropped);
     zr_window_command("close", 0, 0);
     zr_host_window = false;
   }
