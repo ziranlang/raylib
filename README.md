@@ -151,10 +151,20 @@ C99 header supports offline wave operations without a playback service.
 - Use `PlayAudioStream` and refill each of the two blocks with `UpdateAudioStream`
   when `IsAudioStreamProcessed` returns true. Use mono or stereo 8-bit unsigned,
   16-bit signed or 32-bit float samples. Release with `UnloadAudioStream`.
+- `SetAudioStreamCallback` fills new blocks in the requested source format.
+  The callback runs on the ZX application thread at playback start, on resume
+  and during `PollInputEvents`, `EndDrawing`, `WaitTime` or `IsAudioStreamPlaying`.
+  Keep pumping during playback. Long gaps can drain both queued blocks.
+  Pass `NULL` to resume manual submission. Changes apply to future blocks.
+- `AttachAudioStreamProcessor` processes converted 48 kHz interleaved stereo
+  floats in attachment order before submission. `DetachAudioStreamProcessor`
+  removes every matching registration. Use these on streams and music.
+  Keep callbacks limited to sample processing and make changes to the stream
+  outside the callback.
 - `LoadMusicStream` and `LoadMusicStreamFromMemory` retain uncompressed WAV
   samples in memory. Call `UpdateMusicStream` regularly after `PlayMusicStream`
   to queue audio. Release with `UnloadMusicStream` before `CloseAudioDevice`.
-  Compressed music, audio callbacks and mix processors are unsupported.
+  Compressed music and processors on the final mixed output are unsupported.
 
 ## Automation and language bindings
 

@@ -1,6 +1,11 @@
 /* AudioStream and Sound layouts, pan curve and playback semantics adapted from
  * raylib 6.2 (RAYLIB-LICENSE). The audio provider owns the PCM and voices. */
-typedef struct rAudioProcessor rAudioProcessor;
+typedef void (*AudioCallback)(void *bufferData, unsigned int frames);
+
+typedef struct rAudioProcessor {
+  AudioCallback process;
+  struct rAudioProcessor *next;
+} rAudioProcessor;
 
 typedef struct rAudioBuffer {
   double pcm, voice;
@@ -10,6 +15,10 @@ typedef struct rAudioBuffer {
   double second, submitted, consumed, origin, base;
   unsigned int frames, outputFrames, next, queued;
   bool playing, paused;
+  AudioCallback source;
+  rAudioProcessor *processors;
+  struct rAudioBuffer *nextSource;
+  unsigned int rate, bits, channels;
 } rAudioBuffer;
 
 typedef struct AudioStream {

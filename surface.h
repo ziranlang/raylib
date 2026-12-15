@@ -476,6 +476,9 @@ static inline void SetMousePosition(int x, int y) {
 }
 
 static inline void PollInputEvents(void) {
+  if (zr_pump_audio) {
+    zr_pump_audio();
+  }
   CORE.Window.resizedLastFrame = false;
   CORE.Input.Keyboard.keyPressedQueueCount = 0;
   CORE.Input.Keyboard.charPressedQueueCount = 0;

@@ -31,12 +31,21 @@ static inline double GetTime(void) {
   return zr_seconds() - CORE.Time.base;
 }
 
+/* Only a program using callback streams installs this pump. The ZX executor
+ * owns user callbacks, so a device thread must never invoke them directly. */
+static void (*zr_pump_audio)(void);
+
 static inline void WaitTime(double seconds) {
   if (seconds <= 0) {
     return;
   }
   double deadline = zr_seconds() + seconds;
+  double nextPump = 0;
   while (seconds > 0) {
+    if (zr_pump_audio && zr_seconds() >= nextPump) {
+      zr_pump_audio();
+      nextPump = zr_seconds() + 0.005;
+    }
 #if !defined(ZIRAN_TIME_H) && !defined(_WIN32)
     struct timeval timeout;
     timeout.tv_sec = (long)seconds;

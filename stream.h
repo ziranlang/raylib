@@ -27,6 +27,9 @@ static inline AudioStream LoadAudioStream(unsigned int rate, unsigned int bits,
   if (!b) {
     return stream;
   }
+  b->rate = rate;
+  b->bits = bits;
+  b->channels = channels;
   b->frames = n;
   b->outputFrames = (unsigned int)output;
   b->volume = b->pitch = 1;
@@ -63,12 +66,84 @@ static inline void StopAudioStream(AudioStream stream) {
   b->origin = 0;
 }
 
+static rAudioBuffer *zr_sources;
+static inline void zr_stream_fill(rAudioBuffer *b);
+
+static inline void zr_stream_pump(void) {
+  for (rAudioBuffer *b = zr_sources; b; b = b->nextSource) {
+    zr_stream_fill(b);
+  }
+}
+
+static inline void SetAudioStreamCallback(AudioStream stream, AudioCallback callback) {
+  rAudioBuffer *b = stream.buffer;
+  if (!b || !b->second) {
+    return;
+  }
+  if (!b->source && callback) {
+    b->nextSource = zr_sources;
+    zr_sources = b;
+    zr_pump_audio = zr_stream_pump;
+  } else if (b->source && !callback) {
+    rAudioBuffer **link = &zr_sources;
+    while (*link && *link != b) {
+      link = &(*link)->nextSource;
+    }
+    if (*link) {
+      *link = b->nextSource;
+    }
+    b->nextSource = NULL;
+    if (!zr_sources) {
+      zr_pump_audio = NULL;
+    }
+  }
+  b->source = callback;
+  zr_stream_fill(b);
+}
+
+static inline void AttachAudioStreamProcessor(AudioStream stream,
+                                              AudioCallback process) {
+  if (!stream.buffer || !stream.buffer->second || !process) {
+    return;
+  }
+  rAudioProcessor **link = &stream.buffer->processors;
+  while (*link) {
+    link = &(*link)->next;
+  }
+  rAudioProcessor *node = calloc(1, sizeof(rAudioProcessor));
+  if (node) {
+    node->process = process;
+    *link = node;
+  }
+}
+
+static inline void DetachAudioStreamProcessor(AudioStream stream,
+                                              AudioCallback process) {
+  if (!stream.buffer || !process) {
+    return;
+  }
+  rAudioProcessor **link = &stream.buffer->processors;
+  while (*link) {
+    rAudioProcessor *node = *link;
+    if (node->process == process) {
+      *link = node->next;
+      free(node);
+    } else {
+      link = &node->next;
+    }
+  }
+}
+
 static inline void UnloadAudioStream(AudioStream stream) {
   rAudioBuffer *b = stream.buffer;
   if (!b) {
     return;
   }
   StopAudioStream(stream);
+  SetAudioStreamCallback(stream, NULL);
+  while (b->processors) {
+    DetachAudioStreamProcessor(stream, b->processors->process);
+  }
   zr_audio_control("unload", b->pcm);
   zr_audio_control("unload", b->second);
   free(b);
@@ -82,6 +157,7 @@ static inline void PlayAudioStream(AudioStream stream) {
   zr_stream_reset(b);
   b->playing = true;
   b->paused = false;
+  zr_stream_fill(b);
 }
 
 static inline void PauseAudioStream(AudioStream stream) {
@@ -104,10 +180,12 @@ static inline void ResumeAudioStream(AudioStream stream) {
     zr_audio_control("resume", b->voice);
   }
   b->paused = false;
+  zr_stream_fill(b);
 }
 
 static inline bool IsAudioStreamPlaying(AudioStream stream) {
   rAudioBuffer *b = stream.buffer;
+  zr_stream_fill(b);
   return b && b->playing && !b->paused && IsAudioDeviceReady();
 }
 
@@ -161,7 +239,7 @@ static inline bool IsAudioStreamProcessed(AudioStream stream) {
 
 static inline bool zr_stream_submit(AudioStream stream, const void *data, int frames) {
   rAudioBuffer *b = stream.buffer;
-  if (!b || !data || frames < 0 || (unsigned)frames > b->frames ||
+  if (!b || (!data && !b->source) || frames < 0 || (unsigned)frames > b->frames ||
       !IsAudioStreamProcessed(stream)) {
     return false;
   }
@@ -176,12 +254,21 @@ static inline bool zr_stream_submit(AudioStream stream, const void *data, int fr
     memset((unsigned char *)wave.data + frames * bytes, 128,
            (b->frames - frames) * bytes);
   }
-  memcpy(wave.data, data, frames * bytes);
+  if (data) {
+    memcpy(wave.data, data, frames * bytes);
+  } else {
+    b->source(wave.data, wave.frameCount);
+  }
   WaveFormat(&wave, 48000, 32, 2);
   double id = b->next ? b->second : b->pcm;
   bool ok = wave.sampleRate == 48000 && wave.sampleSize == 32 && wave.channels == 2 &&
-            wave.frameCount == b->outputFrames &&
-            zx_audio_pcm_write(id, 0, wave.data, wave.frameCount);
+            wave.frameCount == b->outputFrames;
+  if (ok) {
+    for (rAudioProcessor *node = b->processors; node; node = node->next) {
+      node->process(wave.data, wave.frameCount);
+    }
+    ok = zx_audio_pcm_write(id, 0, wave.data, wave.frameCount);
+  }
   UnloadWave(wave);
   if (!ok) {
     return false;
@@ -219,8 +306,22 @@ static inline bool zr_stream_submit(AudioStream stream, const void *data, int fr
   return true;
 }
 
+/* Refill at most two blocks per turn even if rendering them took longer
+ * than playback. A paused stream must not advance its source. */
+static inline void zr_stream_fill(rAudioBuffer *b) {
+  if (!b || !b->source || !b->playing || b->paused) {
+    return;
+  }
+  AudioStream stream = {b, NULL, b->rate, b->bits, b->channels};
+  for (int i = 0; i < 2; i++) {
+    if (!zr_stream_submit(stream, NULL, b->frames)) {
+      break;
+    }
+  }
+}
+
 static inline void UpdateAudioStream(AudioStream stream, const void *data, int frames) {
-  if (!zr_stream_submit(stream, data, frames)) {
+  if (!data || !zr_stream_submit(stream, data, frames)) {
     TraceLog(LOG_WARNING, "Could not enqueue audio frames");
   }
 }
