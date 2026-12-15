@@ -293,6 +293,20 @@ static inline void EndMode2D(void) {
   zr_camera = false;
 }
 
+/* Stereo projection is applied after the camera transform. Each eye uses
+ * half the active framebuffer and its own view offset and frustum. */
+static bool zr_stereo;
+static VrStereoConfig zr_eyes;
+
+static inline void BeginVrStereoMode(VrStereoConfig config) {
+  zr_eyes = config;
+  zr_stereo = true;
+}
+
+static inline void EndVrStereoMode(void) {
+  zr_stereo = false;
+}
+
 static inline void BeginMode3D(Camera3D camera) {
   zr_view3 = camera;
   zr_space = true;
@@ -426,7 +440,9 @@ static inline void CloseWindow(void) {
   zr_clipping = false;
   zr_camera = false;
   zr_space = false;
+  zr_stereo = false;
   GESTURES.current = 0;
+  zr_touch = (zr_gesture_state){0};
 }
 
 static inline Image LoadImageFromScreen(void) {
@@ -476,7 +492,7 @@ static inline void PollInputEvents(void) {
   memcpy(CORE.Input.Touch.previousPosition, CORE.Input.Touch.position,
          sizeof(CORE.Input.Touch.position));
   CORE.Input.Touch.position[0] = CORE.Input.Mouse.currentPosition;
-  GESTURES.current = 0;
+  UpdateGestures();
 }
 
 static inline void BeginDrawing(void) {

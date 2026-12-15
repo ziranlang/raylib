@@ -267,3 +267,109 @@ static inline bool ExportMeshAsCode(Mesh mesh, const char *path) {
   free(text);
   return ok;
 }
+
+/* Export compressed atlas data and metrics as a self-contained font loader.
+ * Each call reconstructs owned glyph images so UnloadFont is safe. */
+static inline bool ExportFontAsCode(Font font, const char *path) {
+  if (!path || !IsFontValid(font) || font.glyphCount > 2147483647 / 512) {
+    return false;
+  }
+  const char *stem = TextToPascal(GetFileNameWithoutExt(path));
+  char name[256];
+  int len = 0;
+  while (stem[len] && len < 255) {
+    char c = stem[len];
+    name[len] =
+        (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+            ? c
+            : '_';
+    len++;
+  }
+  if (!len) {
+    return false;
+  }
+  name[len] = 0;
+  const char *upper = TextToUpper(name);
+  Image atlas = LoadImageFromTexture(font.texture);
+  if (!IsImageValid(atlas)) {
+    return false;
+  }
+  int bytes = GetPixelDataSize(atlas.width, atlas.height, atlas.format), size = 0;
+  unsigned char *packed = CompressData(atlas.data, bytes, &size);
+  UnloadImage(atlas);
+  int overhead = 8192 + 256 * font.glyphCount;
+  if (!packed || size <= 0 || size > (2147483647 - overhead) / 6) {
+    free(packed);
+    return false;
+  }
+  int capacity = overhead + 6 * size;
+  char *text = malloc(capacity);
+  if (!text) {
+    free(packed);
+    return false;
+  }
+  int pos = snprintf(text, capacity,
+                     "#define COMPRESSED_DATA_SIZE_FONT_%s %d\nstatic unsigned char "
+                     "fontData_%s[COMPRESSED_DATA_SIZE_FONT_%s] = {\n",
+                     upper, size, name, upper);
+  const char *hex = "0123456789abcdef";
+  for (int i = 0; i < size; i++) {
+    text[pos++] = '0';
+    text[pos++] = 'x';
+    text[pos++] = hex[packed[i] >> 4];
+    text[pos++] = hex[packed[i] & 15];
+    text[pos++] = ',';
+    text[pos++] = (i + 1) % 20 ? ' ' : '\n';
+  }
+  free(packed);
+  pos +=
+      snprintf(text + pos, capacity - pos,
+               "\n};\nstatic Rectangle fontRecs_%s[%d] = {\n", name, font.glyphCount);
+  for (int i = 0; i < font.glyphCount; i++) {
+    Rectangle r = font.recs[i];
+    if (!(r.x >= 0 && r.y >= 0 && r.width >= 0 && r.height >= 0 &&
+          r.x + r.width <= atlas.width && r.y + r.height <= atlas.height)) {
+      free(text);
+      return false;
+    }
+    pos += snprintf(text + pos, capacity - pos, "    { %d, %d, %d , %d },\n", (int)r.x,
+                    (int)r.y, (int)r.width, (int)r.height);
+  }
+  pos +=
+      snprintf(text + pos, capacity - pos,
+               "};\nstatic GlyphInfo fontGlyphs_%s[%d] = {\n", name, font.glyphCount);
+  for (int i = 0; i < font.glyphCount; i++) {
+    GlyphInfo g = font.glyphs[i];
+    pos += snprintf(text + pos, capacity - pos, "    { %d, %d, %d, %d, { 0 }},\n",
+                    g.value, g.offsetX, g.offsetY, g.advanceX);
+  }
+  int written = snprintf(
+      text + pos, capacity - pos,
+      "};\nstatic Font LoadFont_%s(void)\n{\n"
+      "    Font font = { 0 };\n    font.baseSize = %d;\n    font.glyphCount = %d;\n    "
+      "font.glyphPadding = %d;\n"
+      "    int size = 0;\n    unsigned char *data = DecompressData(fontData_%s, "
+      "COMPRESSED_DATA_SIZE_FONT_%s, &size);\n"
+      "    if (!data || size != %d) { MemFree(data); return (Font){0}; }\n"
+      "    Image imFont = { data, %d, %d, 1, %d };\n"
+      "    font.recs = MemAlloc(sizeof(fontRecs_%s));\n    font.glyphs = "
+      "MemAlloc(sizeof(fontGlyphs_%s));\n"
+      "    if (!font.recs || !font.glyphs) { MemFree(font.recs); MemFree(font.glyphs); "
+      "UnloadImage(imFont); return (Font){0}; }\n"
+      "    font.texture = LoadTextureFromImage(imFont);\n"
+      "    if (!font.texture.id) { MemFree(font.recs); MemFree(font.glyphs); "
+      "UnloadImage(imFont); return (Font){0}; }\n    for (int i = 0; i < "
+      "font.glyphCount; i++) {\n"
+      "        font.recs[i] = fontRecs_%s[i];\n        font.glyphs[i] = "
+      "fontGlyphs_%s[i];\n"
+      "        font.glyphs[i].image = ImageFromImage(imFont, font.recs[i]);\n        "
+      "if (font.recs[i].width > 0 && font.recs[i].height > 0 && "
+      "!font.glyphs[i].image.data) {\n            font.glyphCount = i; "
+      "UnloadFont(font); UnloadImage(imFont); return (Font){0};\n        }\n    }\n"
+      "    UnloadImage(imFont);\n    return font;\n}\n",
+      name, font.baseSize, font.glyphCount, font.glyphPadding, name, upper, bytes,
+      atlas.width, atlas.height, atlas.format, name, name, name, name);
+  bool saved = written >= 0 && written < capacity - pos && SaveFileText(path, text);
+  free(text);
+  return saved;
+}

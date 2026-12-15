@@ -66,6 +66,25 @@ and consecutive composited RGBA8 frames for GIFs.
 `ExportImageToMemory` writes PNG and `ExportImage` also writes BMP, TGA and raw
 pixels. `LoadFont` reads PNG sprite sheets with magenta separators. Use
 `LoadFontFromImage` for custom separators and starting codepoints.
+
+`LoadFont`, `LoadFontEx` and `LoadFontFromMemory` also read `.ttf` and `.otf`
+files with TrueType `glyf` outlines. The raster decoder supports Unicode cmap
+formats 0, 4 and 12, quadratic curves and transformed components with XY
+placement. It does not support CFF outlines, point-matched composites or
+hinting. `LoadFontData` returns available glyphs in request order. Free them
+with `UnloadFontData`. Bitmap mode applies a threshold to the grayscale mask.
+Signed distance fields use flattened curves. `GenImageFontAtlas` supports row
+and skyline packing. Free the returned rectangles with `MemFree` and release
+the atlas with `UnloadImage`. `ExportFontAsCode` writes a C header with a
+compressed atlas and a loader. Release each loaded font with `UnloadFont`.
+
+Feed normalized one- or two-point `GestureEvent` samples to `ProcessGestureEvent`.
+`PollInputEvents` advances tap, hold and swipe state. The drag and pinch getters
+report vectors and angles in degrees. Use `BeginVrStereoMode` with a
+`VrStereoConfig` before drawing a 3D scene into a render texture. Each eye
+uses half the target width. `EndVrStereoMode` restores the full viewport.
+The software renderer clips triangles and lines to each eye’s frustum.
+
 `CompressData` and `DecompressData` handle raw DEFLATE streams.
 
 Use `LoadWaveFromMemory` with `.wav` for little-endian 8-bit or 16-bit PCM

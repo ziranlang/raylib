@@ -180,11 +180,17 @@ static inline Color zr_sample_texture(zr_surface *tex, float s, float t, float l
   return zr_filter_lerp(a, b, lod);
 }
 
+static int zr_eye;
+
 static inline void zr_fragment(Image im, int x, int y, float z, Color c) {
   if (x < 0 || y < 0 || x >= im.width || y >= im.height || !im.data) {
     return;
   }
   if (zr_clipping && !CheckCollisionPointRec((Vector2){x, y}, zr_clip)) {
+    return;
+  }
+  if (zr_stereo && (x < zr_eye * (im.width / 2) || x >= (zr_eye + 1) * (im.width / 2) ||
+                    z < 0 || z > 1)) {
     return;
   }
   int index = y * im.width + x;
@@ -296,6 +302,100 @@ static inline void zr_triangle(Image im, zr_vertex a, zr_vertex b, zr_vertex c) 
   }
 }
 
+static inline void zr_submit(Image im, const zr_vertex *vertices) {
+  if (zr_mode == RL_LINES) {
+    zr_line(im, vertices[0], vertices[1]);
+  } else {
+    zr_triangle(im, vertices[0], vertices[1], vertices[2]);
+    if (zr_mode == RL_QUADS) {
+      zr_triangle(im, vertices[0], vertices[2], vertices[3]);
+    }
+  }
+}
+
+/* Clip in homogeneous coordinates before dividing by w. A triangle gains
+ * at most one vertex per frustum plane. Lines keep their two endpoints. */
+typedef struct zr_clip_vertex {
+  Quaternion pos;
+  Vector2 uv;
+  Color tint;
+} zr_clip_vertex;
+
+static inline float zr_plane_distance(Quaternion p, int plane) {
+  float coord = plane < 2 ? p.x : plane < 4 ? p.y : p.z;
+  return plane % 2 ? p.w - coord : p.w + coord;
+}
+
+static inline zr_clip_vertex zr_intersect(zr_clip_vertex a, zr_clip_vertex b, float t) {
+  Quaternion p = a.pos, q = b.pos;
+  return (zr_clip_vertex){
+      {p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t, p.z + (q.z - p.z) * t,
+       p.w + (q.w - p.w) * t},
+      {a.uv.x + (b.uv.x - a.uv.x) * t, a.uv.y + (b.uv.y - a.uv.y) * t},
+      zr_filter_lerp(a.tint, b.tint, t)};
+}
+
+static inline void zr_eye_primitive(Image im, int eye, int first, int second,
+                                    int third) {
+  bool line = third < 0;
+  int count = line ? 2 : 3;
+  int index[] = {first, second, third};
+  zr_clip_vertex a[9], b[9];
+  for (int i = 0; i < count; i++) {
+    zr_vertex v = zr_vertices[index[i]];
+    Quaternion pos = {v.p.x, v.p.y, v.z, 1};
+    pos = zr_QuaternionTransform(pos, zr_eyes.viewOffset[eye]);
+    pos = zr_QuaternionTransform(pos, zr_eyes.projection[eye]);
+    a[i] = (zr_clip_vertex){pos, v.uv, v.tint};
+  }
+  for (int plane = 0; plane < 6; plane++) {
+    int n = 0;
+    for (int i = 0; i < count; i++) {
+      int prev = i ? i - 1 : count - 1;
+      float x = zr_plane_distance(a[prev].pos, plane),
+            y = zr_plane_distance(a[i].pos, plane);
+      if ((i || !line) && (x < 0) != (y < 0)) {
+        b[n++] = zr_intersect(a[prev], a[i], x / (x - y));
+      }
+      if (y >= 0) {
+        b[n++] = a[i];
+      }
+    }
+    if (n < (line ? 2 : 3)) {
+      return;
+    }
+    count = n;
+    memcpy(a, b, count * sizeof(zr_clip_vertex));
+  }
+  zr_vertex projected[9];
+  for (int i = 0; i < count; i++) {
+    Quaternion pos = a[i].pos;
+    if (!(pos.w > 0)) {
+      return;
+    }
+    Vector2 point = {(im.width / 2) * (eye + (pos.x / pos.w + 1) * 0.5f),
+                     im.height * (1 - pos.y / pos.w) * 0.5f};
+    projected[i] = (zr_vertex){point, a[i].uv, a[i].tint, (pos.z / pos.w + 1) * 0.5f};
+  }
+  if (line) {
+    zr_line(im, projected[0], projected[1]);
+  } else {
+    for (int i = 2; i < count; i++) {
+      zr_triangle(im, projected[0], projected[i - 1], projected[i]);
+    }
+  }
+}
+
+static inline void zr_submit_stereo(Image im) {
+  for (int eye = 0; eye < 2; eye++) {
+    zr_eye = eye;
+    zr_eye_primitive(im, eye, 0, 1, zr_mode == RL_LINES ? -1 : 2);
+    if (zr_mode == RL_QUADS) {
+      zr_eye_primitive(im, eye, 0, 2, 3);
+    }
+  }
+}
+
 static inline void rlVertex3f(float x, float y, float z) {
   if (!zr_mode) {
     return;
@@ -310,7 +410,16 @@ static inline void rlVertex3f(float x, float y, float z) {
   if (zr_camera) {
     p = GetWorldToScreen2D(p, zr_view);
   }
-  if (zr_space) {
+  if (zr_stereo) {
+    if (zr_space) {
+      v = zr_Vector3Transform(v, GetCameraMatrix(zr_view3));
+    } else {
+      v.x = p.x;
+      v.y = p.y;
+    }
+    p = (Vector2){v.x, v.y};
+    depth = v.z;
+  } else if (zr_space) {
     p = GetWorldToScreenEx(v, zr_view3, im.width, im.height);
     depth = zr_Vector3DotProduct(
         zr_Vector3Subtract(v, zr_view3.position),
@@ -320,13 +429,10 @@ static inline void rlVertex3f(float x, float y, float z) {
   zr_count++;
   if (zr_count == zr_mode) {
     zr_count = 0;
-    if (zr_mode == RL_LINES) {
-      zr_line(im, zr_vertices[0], zr_vertices[1]);
+    if (zr_stereo) {
+      zr_submit_stereo(im);
     } else {
-      zr_triangle(im, zr_vertices[0], zr_vertices[1], zr_vertices[2]);
-      if (zr_mode == RL_QUADS) {
-        zr_triangle(im, zr_vertices[0], zr_vertices[2], zr_vertices[3]);
-      }
+      zr_submit(im, zr_vertices);
     }
   }
 }

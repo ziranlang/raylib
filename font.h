@@ -88,13 +88,8 @@ static const int zr_default_widths[224] = {
 static Font zr_default_font;
 
 static inline void zr_free_font(Font font) {
-  if (font.glyphs) {
-    for (int i = 0; i < font.glyphCount; i++) {
-      UnloadImage(font.glyphs[i].image);
-    }
-  }
+  UnloadFontData(font.glyphs, font.glyphCount);
   UnloadTexture(font.texture);
-  free(font.glyphs);
   free(font.recs);
 }
 
@@ -328,6 +323,9 @@ static inline Font LoadFontFromImage(Image image, Color key, int firstChar) {
 }
 
 static inline Font LoadFont(const char *path) {
+  if (path && IsFileExtension(path, ".ttf;.otf")) {
+    return LoadFontEx(path, 32, NULL, 95);
+  }
   Image image = LoadImage(path);
   Font font = LoadFontFromImage(image, MAGENTA, 32);
   UnloadImage(image);

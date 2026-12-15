@@ -212,15 +212,23 @@ static inline void ImageDrawRectangleLines(Image *image, int x, int y, int w, in
 }
 
 static inline Image ImageFromImage(Image image, Rectangle area) {
-  if (!zr_pixels(image)) {
+  if (!IsImageValid(image) ||
+      !GetPixelDataSize(image.width, image.height, image.format)) {
     return (Image){0};
   }
   Rectangle r = GetCollisionRec(area, (Rectangle){0, 0, image.width, image.height});
-  Image part = GenImageColor((int)r.width, (int)r.height, BLANK);
-  Color *dst = zr_pixels(part), *src = zr_pixels(image);
+  int bytes = GetPixelDataSize((int)r.width, (int)r.height, image.format);
+  unsigned char *dst = bytes ? malloc(bytes) : NULL;
+  if (!dst) {
+    return (Image){0};
+  }
+  Image part = {dst, (int)r.width, (int)r.height, 1, image.format};
+  int stride = GetPixelDataSize(1, 1, image.format);
+  const unsigned char *src = image.data;
   for (int y = 0; y < part.height; y++) {
-    memcpy(dst + y * part.width, src + (y + (int)r.y) * image.width + (int)r.x,
-           part.width * sizeof(Color));
+    memcpy(dst + y * part.width * stride,
+           src + ((y + (int)r.y) * image.width + (int)r.x) * stride,
+           part.width * stride);
   }
   return part;
 }
