@@ -90,6 +90,10 @@ between frames. A synchronous loop prevents keyboard and pointer events from
 arriving. Browser positions are canvas offsets in the page. Pointer lock is
 asynchronous and requires activation. Browser monitor data is limited to a
 single screen and omits physical dimensions, refresh rate and device name.
+`SetWindowIcons` accepts an array of RGBA8 images and replaces the X11 window
+icon list or the browser canvas's favicon links. The combined list including
+two size fields per image must fit in 4,194,304 words. `SetExitKey` changes
+which key asks the application to close when events are polled.
 Native window manager operations such as minimize, maximize, fullscreen and
 blocking event waits are Linux only. GPU shaders remain unsupported.
 

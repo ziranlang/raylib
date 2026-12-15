@@ -61,17 +61,21 @@ static inline const char *zr_window_string(zx_value value, char *out, int capaci
   return out;
 }
 
+static inline void zr_pack_pixels(zx_value pixels, int start, Image image) {
+  for (int y = 0; y < image.height; y++) {
+    for (int x = 0; x < image.width; x++) {
+      Color c = GetImageColor(image, x, y);
+      zx_set(pixels, start + y * image.width + x, (double)(unsigned int)ColorToInt(c));
+    }
+  }
+}
+
 static inline void zr_window_pixels(const char *operation, Image image) {
   if (!zr_host_window || !IsImageValid(image)) {
     return;
   }
   zx_value pixels = zx_array();
-  for (int y = 0; y < image.height; y++) {
-    for (int x = 0; x < image.width; x++) {
-      Color c = GetImageColor(image, x, y);
-      zx_set(pixels, y * image.width + x, (double)(unsigned int)ColorToInt(c));
-    }
-  }
+  zr_pack_pixels(pixels, 0, image);
   if (!zx_truth(zr_window_request(operation, image.width, image.height, pixels))) {
     TraceLog(LOG_WARNING, "Could not submit window pixels");
   }
@@ -83,6 +87,29 @@ static inline void SwapScreenBuffer(void) {
 
 static inline void SetWindowIcon(Image icon) {
   zr_window_pixels("icon", icon);
+}
+
+static inline void SetWindowIcons(Image *images, int count) {
+  if (!zr_host_window || !images || count <= 0) {
+    return;
+  }
+  zx_value pixels = zx_array();
+  int offset = 0;
+  for (int i = 0; i < count; i++) {
+    Image icon = images[i];
+    if (!IsImageValid(icon) || icon.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 ||
+        icon.width > (4194304 - offset - 2) / icon.height) {
+      TraceLog(LOG_WARNING, "Invalid window icon list");
+      return;
+    }
+    zx_set(pixels, offset, icon.width);
+    zx_set(pixels, offset + 1, icon.height);
+    zr_pack_pixels(pixels, offset + 2, icon);
+    offset += 2 + icon.width * icon.height;
+  }
+  if (!zx_truth(zr_window_request("icons", 0, 0, pixels))) {
+    TraceLog(LOG_WARNING, "Could not submit window icon list");
+  }
 }
 
 static inline void SetWindowTitle(const char *title) {
