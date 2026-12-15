@@ -59,7 +59,10 @@ static inline bool IsAudioDeviceReady(void) {
   return zr_audio_flag(zx_audio_command("deviceReady"), "ready");
 }
 
+static inline void zr_close_mix(void);
+
 static inline void CloseAudioDevice(void) {
+  zr_close_mix();
   zx_audio_request(zx_audio_command("deviceClose"));
 }
 

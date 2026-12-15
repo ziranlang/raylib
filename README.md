@@ -226,7 +226,15 @@ C99 header supports offline wave operations without a playback service.
 - `LoadMusicStream` and `LoadMusicStreamFromMemory` retain uncompressed WAV
   samples in memory. Call `UpdateMusicStream` regularly after `PlayMusicStream`
   to queue audio. Release with `UnloadMusicStream` before `CloseAudioDevice`.
-  Compressed music and processors on the final mixed output are unsupported.
+  Compressed music is unsupported.
+- `AttachAudioMixedProcessor` runs callbacks in order on the combined stereo
+  float samples at 48 kHz, including silence, before master volume. Attach
+  outside a callback. `DetachAudioMixedProcessor` removes every matching
+  registration. On Linux, call `EndDrawing`, `PollInputEvents` or `WaitTime`
+  regularly so the application thread processes the mix within the 40 ms
+  queue window. If a block misses its deadline, output stops and the next
+  pump or detach logs an error. Close and reopen the device to recover. In
+  the browser, yield to the event loop for Web Audio callbacks.
 
 ## Automation and language bindings
 

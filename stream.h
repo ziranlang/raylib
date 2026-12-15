@@ -67,11 +67,16 @@ static inline void StopAudioStream(AudioStream stream) {
 }
 
 static rAudioBuffer *zr_sources;
+static rAudioProcessor *zr_mixed, *zr_mix_next;
+static bool zr_processing_mix;
 static inline void zr_stream_fill(rAudioBuffer *b);
 
 static inline void zr_stream_pump(void) {
   for (rAudioBuffer *b = zr_sources; b; b = b->nextSource) {
     zr_stream_fill(b);
+  }
+  if (!zr_processing_mix && !zx_audio_mix_pump()) {
+    TraceLog(LOG_ERROR, "Mixed audio processing failed. Reopen the audio device.");
   }
 }
 
@@ -93,7 +98,7 @@ static inline void SetAudioStreamCallback(AudioStream stream, AudioCallback call
       *link = b->nextSource;
     }
     b->nextSource = NULL;
-    if (!zr_sources) {
+    if (!zr_sources && !zr_mixed) {
       zr_pump_audio = NULL;
     }
   }
@@ -101,36 +106,98 @@ static inline void SetAudioStreamCallback(AudioStream stream, AudioCallback call
   zr_stream_fill(b);
 }
 
-static inline void AttachAudioStreamProcessor(AudioStream stream,
-                                              AudioCallback process) {
-  if (!stream.buffer || !stream.buffer->second || !process) {
-    return;
+static inline void zr_mix_block(void *data, unsigned int frames) {
+  zr_processing_mix = true;
+  // A callback may remove itself or a later registration. Advance the
+  // cursor before invoking it and unlink removed successors below.
+  zr_mix_next = zr_mixed;
+  while (zr_mix_next) {
+    AudioCallback process = zr_mix_next->process;
+    zr_mix_next = zr_mix_next->next;
+    process(data, frames);
   }
-  rAudioProcessor **link = &stream.buffer->processors;
+  zr_processing_mix = false;
+}
+
+static inline bool zr_attach_processor(rAudioProcessor **link, AudioCallback process) {
+  if (!process) {
+    return false;
+  }
   while (*link) {
     link = &(*link)->next;
   }
   rAudioProcessor *node = calloc(1, sizeof(rAudioProcessor));
-  if (node) {
-    node->process = process;
-    *link = node;
+  if (!node) {
+    return false;
+  }
+  node->process = process;
+  *link = node;
+  return true;
+}
+
+static inline void zr_detach_processor(rAudioProcessor **link, AudioCallback process) {
+  while (*link) {
+    rAudioProcessor *node = *link;
+    if (node->process == process) {
+      *link = node->next;
+      if (node == zr_mix_next) {
+        zr_mix_next = node->next;
+      }
+      free(node);
+    } else {
+      link = &node->next;
+    }
+  }
+}
+
+static inline void AttachAudioStreamProcessor(AudioStream stream,
+                                              AudioCallback process) {
+  if (stream.buffer && stream.buffer->second) {
+    zr_attach_processor(&stream.buffer->processors, process);
   }
 }
 
 static inline void DetachAudioStreamProcessor(AudioStream stream,
                                               AudioCallback process) {
-  if (!stream.buffer || !process) {
+  if (stream.buffer && process) {
+    zr_detach_processor(&stream.buffer->processors, process);
+  }
+}
+
+static inline void AttachAudioMixedProcessor(AudioCallback process) {
+  if (!process || zr_processing_mix || !IsAudioDeviceReady()) {
     return;
   }
-  rAudioProcessor **link = &stream.buffer->processors;
-  while (*link) {
-    rAudioProcessor *node = *link;
-    if (node->process == process) {
-      *link = node->next;
-      free(node);
-    } else {
-      link = &node->next;
+  bool first = !zr_mixed;
+  if (!zr_attach_processor(&zr_mixed, process)) {
+    return;
+  }
+  if (first && !zx_audio_mix_begin(zr_mix_block)) {
+    zr_detach_processor(&zr_mixed, process);
+    TraceLog(LOG_WARNING, "Could not process mixed audio");
+    return;
+  }
+  zr_pump_audio = zr_stream_pump;
+}
+
+static inline void DetachAudioMixedProcessor(AudioCallback process) {
+  if (!zr_mixed || !process) {
+    return;
+  }
+  zr_detach_processor(&zr_mixed, process);
+  if (!zr_mixed) {
+    if (!zx_audio_mix_end()) {
+      TraceLog(LOG_ERROR, "Mixed audio processing failed. Reopen the audio device.");
     }
+    if (!zr_sources) {
+      zr_pump_audio = NULL;
+    }
+  }
+}
+
+static inline void zr_close_mix(void) {
+  while (zr_mixed) {
+    DetachAudioMixedProcessor(zr_mixed->process);
   }
 }
 
