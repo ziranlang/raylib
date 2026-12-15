@@ -209,17 +209,16 @@ static inline void zr_window_flag(unsigned flag, bool enabled) {
 }
 
 static inline void MaximizeWindow(void) {
-  if (zr_window_command("maximize", 0, 0)) {
+  if (IsWindowState(FLAG_WINDOW_RESIZABLE) && zr_window_command("maximize", 0, 0)) {
     zr_window_flag(FLAG_WINDOW_MAXIMIZED, true);
     zr_window_flag(FLAG_WINDOW_MINIMIZED, false);
   }
 }
 
 static inline void MinimizeWindow(void) {
-  if (zr_window_command("minimize", 0, 0)) {
-    zr_window_flag(FLAG_WINDOW_MINIMIZED, true);
-    zr_window_flag(FLAG_WINDOW_MAXIMIZED, false);
-  }
+  /* The window manager acknowledges minimization asynchronously. SDL may
+   * ignore a restore request issued before it has seen the minimize event. */
+  zr_window_command("minimize", 0, 0);
 }
 
 static inline void RestoreWindow(void) {
@@ -490,6 +489,12 @@ static inline void zr_poll_window(void) {
           }
         }
       }
+    } else if (kind == 12) {
+      zr_window_flag(FLAG_FULLSCREEN_MODE, x == 1);
+      zr_window_flag(FLAG_BORDERLESS_WINDOWED_MODE, x == 2);
+    } else if (kind == 11) {
+      zr_window_flag(FLAG_WINDOW_MINIMIZED, x != 0);
+      zr_window_flag(FLAG_WINDOW_MAXIMIZED, y != 0);
     } else if (kind == 10) {
       zr_drop_event(x, zx_get(event, 2));
     } else if (kind == 9) {

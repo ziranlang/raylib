@@ -100,8 +100,14 @@ provide names only. These events do not import file contents into ZX storage.
 Call `UnloadDroppedFiles(files)` to release the list and clear the drop flag.
 The next completed drop or `CloseWindow()` also invalidates the list.
 
-Native window manager operations such as minimize, maximize, fullscreen and
-blocking event waits are Linux only. GPU shaders remain unsupported.
+Use `FLAG_WINDOW_RESIZABLE` to allow `MaximizeWindow`. `MinimizeWindow`
+asks the window manager to minimize the client. Poll events before checking
+`IsWindowMinimized` or calling `RestoreWindow`. In browsers these operations
+change the canvas layout within the page. `ToggleFullscreen` and
+`ToggleBorderlessWindowed` both require user activation in browsers. Yield
+and poll input to observe the granted mode or an exit. The browser controls
+screen resolution. Only Linux supports blocking event waits and display mode
+changes. GPU shaders remain unsupported.
 
 For a headless build, define `ZIRAN_RAYLIB_OFFSCREEN` before including
 `<raylib.h>` to omit the host window service. Set `FLAG_WINDOW_HIDDEN` with
