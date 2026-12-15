@@ -272,4 +272,9 @@ static inline Vector2 GetSplinePointCatmullRom(Vector2 a, Vector2 b, Vector2 c,
 #include "codecs.h"
 #include "font.h"
 #include "export.h"
+#include "model.h"
+#include "obj.h"
+#include "iqm.h"
+#include "parametric.h"
+#include "cubicmap.h"
 #endif

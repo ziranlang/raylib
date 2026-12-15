@@ -1,6 +1,10 @@
 /* Mesh layout, winding and texture coordinates adapted from raylib 6.2
- * rmodels.c. CPU geometry only, without GPU upload. See RAYLIB-LICENSE. */
-static inline void UnloadMesh(Mesh mesh) {
+ * rmodels.c. See RAYLIB-LICENSE. */
+static inline void zr_dispose_mesh(unsigned int id);
+static inline void UploadMesh(Mesh *mesh, bool dynamic);
+static inline void zr_update_tangents(Mesh *mesh);
+
+static inline void zr_free_mesh_arrays(Mesh mesh) {
   free(mesh.vertices);
   free(mesh.texcoords);
   free(mesh.texcoords2);
@@ -13,6 +17,13 @@ static inline void UnloadMesh(Mesh mesh) {
   free(mesh.animVertices);
   free(mesh.animNormals);
   free(mesh.vboId);
+}
+
+static inline void UnloadMesh(Mesh mesh) {
+  if (mesh.vaoId) {
+    zr_dispose_mesh(mesh.vaoId);
+  }
+  zr_free_mesh_arrays(mesh);
 }
 
 static inline Mesh zr_mesh(int vertices, int triangles, bool indexed) {
@@ -49,6 +60,7 @@ static inline Mesh GenMeshPoly(int sides, float radius) {
     mesh.vertices[i * 3 + 6] = sin(d * DEG2RAD) * radius;
     mesh.vertices[i * 3 + 8] = cos(d * DEG2RAD) * radius;
   }
+  UploadMesh(&mesh, false);
   return mesh;
 }
 
@@ -82,6 +94,7 @@ static inline Mesh GenMeshPlane(float width, float length, int resX, int resZ) {
       }
     }
   }
+  UploadMesh(&mesh, false);
   return mesh;
 }
 
@@ -133,6 +146,7 @@ static inline Mesh GenMeshCube(float width, float height, float length) {
     k++;
   }
 
+  UploadMesh(&mesh, false);
   return mesh;
 }
 
@@ -225,6 +239,7 @@ static inline Mesh GenMeshHeightmap(Image heightmap, Vector3 size) {
     }
   }
   UnloadImageColors(pixels);
+  UploadMesh(&mesh, false);
   return mesh;
 }
 
@@ -306,4 +321,7 @@ static inline void GenMeshTangents(Mesh *mesh) {
   free(dirs);
   free(mesh->tangents);
   mesh->tangents = result;
+  if (mesh->vaoId) {
+    zr_update_tangents(mesh);
+  }
 }

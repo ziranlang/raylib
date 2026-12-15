@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "ziran/raylib",
-  "license": "BSD-3-Clause AND Zlib",
+  "license": "BSD-3-Clause AND Zlib AND MIT",
   "description": "C99 raylib geometry, software rendering, images, text, input and data processing for ZX.",
   "dependencies": {
     "ziran/raster": "71f21cd424a2714efe66c7ae39a0e44b690c822a",
@@ -46,12 +46,18 @@
       "types.h",
       "unicode.h",
       "controls.h",
-      "raygui.h"
+      "raygui.h",
+      "model.h",
+      "obj.h",
+      "iqm.h",
+      "parametric.h",
+      "cubicmap.h"
     ]
   },
   "assets": [
     "LICENSE",
     "RAYLIB-LICENSE",
-    "RAYGUI-LICENSE"
+    "RAYGUI-LICENSE",
+    "PAR-SHAPES-LICENSE"
   ]
 }

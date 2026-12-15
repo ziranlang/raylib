@@ -23,12 +23,23 @@ int main(void) {
 The C99 header supports CPU images, texture readback, 2D and 3D primitives,
 camera movement, stereo projections, collision queries, UTF-8, bitmap fonts,
 file callbacks, checksums, seeded random sequences, RIFF/WAVE files and
-recorded input. Mesh generation covers polygons, planes, cubes and heightmaps.
+recorded input. Mesh generation covers polygons, planes, cubes, heightmaps,
+cubic maps, spheres, hemispheres, cylinders, cones, tori and trefoil knots.
+The parametric surface equations are adapted from `par_shapes` under
+`PAR-SHAPES-LICENSE`.
 Use `GenMeshTangents` to derive tangent space and `ExportMesh` to save OBJ
 geometry with normals and texture coordinates. Use
 `GetMeshBoundingBox` and `GetRayCollisionMesh` with CPU vertex data, then
 free generated geometry with `UnloadMesh`. Source adapted from
 raylib is marked and distributed under `RAYLIB-LICENSE`.
+
+`UploadMesh` copies vertex streams into the software renderer. Change them
+with `UpdateMeshBuffer`. `LoadModelFromMesh` takes ownership of a mesh.
+`LoadModel` reads Wavefront OBJ geometry and MTL materials. Draw solid or
+wireframe models with the built-in texture and color pipeline. `UnloadModel`
+releases mesh storage and material maps. Unload shared textures separately.
+`LoadModelAnimations` reads IQM v2 animation clips. `UpdateModelAnimationEx`
+blends two clips on a supplied skeleton and applies vertex skinning.
 
 Use `SetConfigFlags(FLAG_WINDOW_HIDDEN)` before `InitWindow` to allocate a
 software framebuffer. Visible windows, hardware input, GPU shaders and audio
