@@ -1,0 +1,426 @@
+/* Only the optional host service touches an OS window. Hidden surfaces remain
+ * usable with no display, service or event loop. */
+#include <zx.h>
+static bool zr_host_window;
+
+static inline zx_value zr_window_request(const char *operation, int x, int y,
+                                         zx_value data) {
+  zx_value request = zx_array();
+  zx_set(request, 0, zxv_string(operation));
+  zx_set(request, 1, x);
+  zx_set(request, 2, y);
+  zx_set(request, 3, data);
+  return zxv_call1(zxv_value_service("host"), request);
+}
+
+static inline zx_value zr_window_query(const char *operation, int x, int y) {
+  if (!zr_host_window) {
+    return zx_undefined();
+  }
+  return zr_window_request(operation, x, y, zx_null());
+}
+
+static inline bool zr_window_command(const char *operation, int x, int y) {
+  return zx_truth(zr_window_query(operation, x, y));
+}
+
+static inline int zr_window_number(zx_value value) {
+  return zxv_is_number(value) ? (int)zx_number(value) : 0;
+}
+
+static inline Vector2 zr_window_vector(zx_value value) {
+  if (!zxv_is_array(value)) {
+    return (Vector2){0};
+  }
+  return (Vector2){zx_number(zx_get(value, 0)), zx_number(zx_get(value, 1))};
+}
+
+static inline const char *zr_window_string(zx_value value, char *out, int capacity) {
+  if (!zxv_is_string(value)) {
+    return NULL;
+  }
+  int length = 0;
+  for (int i = 0; i < zx_length(value); i++) {
+    int cp = zx_char_code(value, i);
+    if (cp >= 0xd800 && cp < 0xdc00 && i + 1 < zx_length(value)) {
+      int low = zx_char_code(value, i + 1);
+      if (low >= 0xdc00 && low <= 0xdfff) {
+        cp = 0x10000 + (cp - 0xd800) * 1024 + low - 0xdc00;
+        i++;
+      }
+    }
+    int bytes = 0;
+    const char *p = CodepointToUTF8(cp, &bytes);
+    if (length + bytes >= capacity) {
+      break;
+    }
+    memcpy(out + length, p, bytes);
+    length += bytes;
+  }
+  out[length] = 0;
+  return out;
+}
+
+static inline void zr_window_pixels(const char *operation, Image image) {
+  if (!zr_host_window || !IsImageValid(image)) {
+    return;
+  }
+  zx_value pixels = zx_array();
+  for (int y = 0; y < image.height; y++) {
+    for (int x = 0; x < image.width; x++) {
+      Color c = GetImageColor(image, x, y);
+      zx_set(pixels, y * image.width + x, (double)(unsigned int)ColorToInt(c));
+    }
+  }
+  if (!zx_truth(zr_window_request(operation, image.width, image.height, pixels))) {
+    TraceLog(LOG_WARNING, "Could not submit window pixels");
+  }
+}
+
+static inline void SwapScreenBuffer(void) {
+  zr_window_pixels("present", zr_screen);
+}
+
+static inline void SetWindowIcon(Image icon) {
+  zr_window_pixels("icon", icon);
+}
+
+static inline void SetWindowTitle(const char *title) {
+  if (title && zr_host_window) {
+    zr_window_request("title", 0, 0, zxv_string(title));
+  }
+}
+
+static inline void SetWindowPosition(int x, int y) {
+  zr_window_command("position", x, y);
+}
+
+static inline Vector2 GetWindowPosition(void) {
+  return zr_window_vector(zr_window_query("getPosition", 0, 0));
+}
+
+static inline void SetWindowMinSize(int width, int height) {
+  zr_window_command("minSize", width, height);
+}
+
+static inline void SetWindowMaxSize(int width, int height) {
+  zr_window_command("maxSize", width, height);
+}
+
+static inline void SetWindowOpacity(float opacity) {
+  if (isfinite(opacity)) {
+    zr_window_command("opacity", (int)round(zr_clamp(opacity, 0, 1) * 1000), 0);
+  }
+}
+
+static inline void SetWindowFocused(void) {
+  zr_window_command("focus", 0, 0);
+}
+
+static inline Vector2 GetWindowScaleDPI(void) {
+  return zr_window_vector(zr_window_query("scale", 0, 0));
+}
+
+static inline int GetMonitorCount(void) {
+  return zr_window_number(zr_window_query("monitorCount", 0, 0));
+}
+
+static inline int GetCurrentMonitor(void) {
+  return zr_window_number(zr_window_query("monitorIndex", 0, 0));
+}
+
+static inline int zr_monitor_number(int monitor, int field) {
+  zx_value info = zr_window_query("monitor", monitor, 0);
+  return zxv_is_array(info) ? zr_window_number(zx_get(info, field)) : 0;
+}
+
+static inline Vector2 GetMonitorPosition(int monitor) {
+  return zr_window_vector(zr_window_query("monitor", monitor, 0));
+}
+
+static inline int GetMonitorWidth(int monitor) {
+  return zr_monitor_number(monitor, 2);
+}
+
+static inline int GetMonitorHeight(int monitor) {
+  return zr_monitor_number(monitor, 3);
+}
+
+static inline int GetMonitorPhysicalWidth(int monitor) {
+  return zr_monitor_number(monitor, 4);
+}
+
+static inline int GetMonitorPhysicalHeight(int monitor) {
+  return zr_monitor_number(monitor, 5);
+}
+
+static inline int GetMonitorRefreshRate(int monitor) {
+  return zr_monitor_number(monitor, 6);
+}
+
+static inline const char *GetMonitorName(int monitor) {
+  static char name[256];
+  zx_value info = zr_window_query("monitor", monitor, 0);
+  return zxv_is_array(info) ? zr_window_string(zx_get(info, 7), name, 256) : NULL;
+}
+
+static inline void SetWindowMonitor(int monitor) {
+  if (monitor >= 0 && monitor < GetMonitorCount()) {
+    Vector2 at = GetMonitorPosition(monitor);
+    SetWindowPosition(at.x + (GetMonitorWidth(monitor) - zr_screen.width) / 2,
+                      at.y + (GetMonitorHeight(monitor) - zr_screen.height) / 2);
+  }
+}
+
+static inline void zr_window_flag(unsigned flag, bool enabled) {
+  if (enabled) {
+    CORE.Window.flags |= flag;
+  } else {
+    CORE.Window.flags &= ~flag;
+  }
+}
+
+static inline void MaximizeWindow(void) {
+  if (zr_window_command("maximize", 0, 0)) {
+    zr_window_flag(FLAG_WINDOW_MAXIMIZED, true);
+    zr_window_flag(FLAG_WINDOW_MINIMIZED, false);
+  }
+}
+
+static inline void MinimizeWindow(void) {
+  if (zr_window_command("minimize", 0, 0)) {
+    zr_window_flag(FLAG_WINDOW_MINIMIZED, true);
+    zr_window_flag(FLAG_WINDOW_MAXIMIZED, false);
+  }
+}
+
+static inline void RestoreWindow(void) {
+  if (zr_window_command("restore", 0, 0)) {
+    zr_window_flag(FLAG_WINDOW_MAXIMIZED | FLAG_WINDOW_MINIMIZED, false);
+  }
+}
+
+static inline void zr_fullscreen(unsigned flag, int mode) {
+  bool enabled = !IsWindowState(flag);
+  if (zr_window_command("fullscreen", enabled ? mode : 0, 0)) {
+    zr_window_flag(FLAG_FULLSCREEN_MODE | FLAG_BORDERLESS_WINDOWED_MODE, false);
+    zr_window_flag(flag, enabled);
+  }
+}
+
+static inline void ToggleFullscreen(void) {
+  zr_fullscreen(FLAG_FULLSCREEN_MODE, 1);
+}
+
+static inline void ToggleBorderlessWindowed(void) {
+  zr_fullscreen(FLAG_BORDERLESS_WINDOWED_MODE, 2);
+}
+
+static inline void zr_change_flags(unsigned flags, bool enabled) {
+  if ((flags & FLAG_WINDOW_HIDDEN) && zr_window_command("visible", !enabled, 0)) {
+    zr_window_flag(FLAG_WINDOW_HIDDEN, enabled);
+  }
+  if ((flags & FLAG_WINDOW_RESIZABLE) && zr_window_command("resizable", enabled, 0)) {
+    zr_window_flag(FLAG_WINDOW_RESIZABLE, enabled);
+  }
+  if ((flags & FLAG_WINDOW_UNDECORATED) &&
+      zr_window_command("decorated", !enabled, 0)) {
+    zr_window_flag(FLAG_WINDOW_UNDECORATED, enabled);
+  }
+  if ((flags & FLAG_WINDOW_TOPMOST) && zr_window_command("topmost", enabled, 0)) {
+    zr_window_flag(FLAG_WINDOW_TOPMOST, enabled);
+  }
+  if ((flags & FLAG_FULLSCREEN_MODE) && IsWindowFullscreen() != enabled) {
+    ToggleFullscreen();
+  }
+  if ((flags & FLAG_BORDERLESS_WINDOWED_MODE) &&
+      IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) != enabled) {
+    ToggleBorderlessWindowed();
+  }
+  if (enabled) {
+    if (flags & FLAG_WINDOW_MINIMIZED) {
+      MinimizeWindow();
+    }
+    if (flags & FLAG_WINDOW_MAXIMIZED) {
+      MaximizeWindow();
+    }
+  } else if (flags & CORE.Window.flags &
+             (FLAG_WINDOW_MINIMIZED | FLAG_WINDOW_MAXIMIZED)) {
+    RestoreWindow();
+  }
+  zr_window_flag(flags & FLAG_WINDOW_ALWAYS_RUN, enabled);
+}
+
+static inline void SetWindowState(unsigned int flags) {
+  zr_change_flags(flags, true);
+}
+
+static inline void ClearWindowState(unsigned int flags) {
+  zr_change_flags(flags, false);
+}
+
+static inline void EnableEventWaiting(void) {
+  CORE.Window.eventWaiting = true;
+}
+
+static inline void DisableEventWaiting(void) {
+  CORE.Window.eventWaiting = false;
+}
+
+static inline void ShowCursor(void) {
+  if (zr_window_command("cursorVisible", 1, 0)) {
+    CORE.Input.Mouse.cursorHidden = false;
+  }
+}
+
+static inline void HideCursor(void) {
+  if (zr_window_command("cursorVisible", 0, 0)) {
+    CORE.Input.Mouse.cursorHidden = true;
+  }
+}
+
+static inline bool IsCursorHidden(void) {
+  return CORE.Input.Mouse.cursorHidden;
+}
+
+static inline bool IsCursorOnScreen(void) {
+  return CORE.Input.Mouse.cursorOnScreen;
+}
+
+static inline void SetMouseCursor(int cursor) {
+  static const int ids[] = {0, 0, 1, 3, 11, 7, 8, 5, 6, 9, 10};
+  if (cursor >= 0 && cursor <= MOUSE_CURSOR_NOT_ALLOWED &&
+      zr_window_command("cursor", ids[cursor], 0)) {
+    CORE.Input.Mouse.cursor = cursor;
+  }
+}
+
+static inline void SetMousePosition(int x, int y);
+
+static inline void zr_lock_cursor(bool lock) {
+  if (zr_window_command("cursorLocked", lock, 0)) {
+    CORE.Input.Mouse.cursorLocked = lock;
+    if (lock) {
+      HideCursor();
+    } else {
+      ShowCursor();
+    }
+    SetMousePosition(zr_screen.width / 2, zr_screen.height / 2);
+    CORE.Input.Mouse.previousPosition = CORE.Input.Mouse.currentPosition;
+  }
+}
+
+static inline void EnableCursor(void) {
+  zr_lock_cursor(false);
+}
+
+static inline void DisableCursor(void) {
+  zr_lock_cursor(true);
+}
+
+/* USB keyboard usage IDs are layout independent. Text labels come from the
+ * active keyboard layout supplied by the host. */
+static inline int zr_usage_key(int usage) {
+  static const int special[] = {
+      KEY_ENTER,  KEY_ESCAPE,    KEY_BACKSPACE,    KEY_TAB,           KEY_SPACE,
+      KEY_MINUS,  KEY_EQUAL,     KEY_LEFT_BRACKET, KEY_RIGHT_BRACKET, KEY_BACKSLASH,
+      0,          KEY_SEMICOLON, KEY_APOSTROPHE,   KEY_GRAVE,         KEY_COMMA,
+      KEY_PERIOD, KEY_SLASH,     KEY_CAPS_LOCK};
+  static const int navigation[] = {
+      KEY_PRINT_SCREEN, KEY_SCROLL_LOCK, KEY_PAUSE,  KEY_INSERT,    KEY_HOME,
+      KEY_PAGE_UP,      KEY_DELETE,      KEY_END,    KEY_PAGE_DOWN, KEY_RIGHT,
+      KEY_LEFT,         KEY_DOWN,        KEY_UP,     KEY_NUM_LOCK,  KEY_KP_DIVIDE,
+      KEY_KP_MULTIPLY,  KEY_KP_SUBTRACT, KEY_KP_ADD, KEY_KP_ENTER,  KEY_KP_1,
+      KEY_KP_2,         KEY_KP_3,        KEY_KP_4,   KEY_KP_5,      KEY_KP_6,
+      KEY_KP_7,         KEY_KP_8,        KEY_KP_9,   KEY_KP_0,      KEY_KP_DECIMAL};
+  if (usage >= 4 && usage <= 29) {
+    return KEY_A + usage - 4;
+  }
+  if (usage >= 30 && usage <= 39) {
+    return KEY_ZERO + (usage - 29) % 10;
+  }
+  if (usage >= 40 && usage <= 57) {
+    return special[usage - 40];
+  }
+  if (usage >= 58 && usage <= 69) {
+    return KEY_F1 + usage - 58;
+  }
+  if (usage >= 70 && usage <= 99) {
+    return navigation[usage - 70];
+  }
+  static const int modifiers[] = {KEY_LEFT_CONTROL, KEY_LEFT_SHIFT,    KEY_LEFT_ALT,
+                                  KEY_LEFT_SUPER,   KEY_RIGHT_CONTROL, KEY_RIGHT_SHIFT,
+                                  KEY_RIGHT_ALT,    KEY_RIGHT_SUPER};
+  if (usage >= 224 && usage <= 231) {
+    return modifiers[usage - 224];
+  }
+  return KEY_NULL;
+}
+
+static inline const char *GetKeyName(int key) {
+  static char label[16];
+  if (key <= 0) {
+    return NULL;
+  }
+  for (int i = 4; i < 100; i++) {
+    if (zr_usage_key(i) == key) {
+      return zr_window_string(zr_window_query("keyName", i, 0), label, 16);
+    }
+  }
+  return NULL;
+}
+
+static inline void zr_poll_window(void) {
+  if (!zr_host_window) {
+    return;
+  }
+  bool wait = CORE.Window.eventWaiting ||
+              (IsWindowMinimized() && !IsWindowState(FLAG_WINDOW_ALWAYS_RUN));
+  for (int i = 0; i < 1024; i++) {
+    zx_value event = zr_window_query("event", wait && i == 0, 0);
+    if (!zxv_is_array(event)) {
+      break;
+    }
+    int kind = zr_window_number(zx_get(event, 0)),
+        x = zr_window_number(zx_get(event, 1)), y = zr_window_number(zx_get(event, 2));
+    if (kind == 1) {
+      CORE.Window.shouldClose = true;
+    } else if (kind == 2 && x > 0 && y > 0 &&
+               (x != zr_screen.width || y != zr_screen.height)) {
+      Image next = GenImageColor(x, y, BLACK);
+      if (next.data) {
+        zr_replace_image(&zr_screen, next);
+        CORE.Window.resizedLastFrame = true;
+      }
+    } else if (kind == 3) {
+      CORE.Input.Mouse.cursorOnScreen = x != 0;
+    } else if (kind == 4) {
+      zr_window_flag(FLAG_WINDOW_UNFOCUSED, !x);
+    } else if (kind == 5) {
+      CORE.Input.Mouse.currentPosition = (Vector2){x, y};
+    } else if (kind == 6 && x >= 0 && x < 8) {
+      CORE.Input.Mouse.currentButtonState[x == 1 ? 2 : x == 2 ? 1 : x] = y;
+    } else if (kind == 7) {
+      int key = zr_usage_key(x);
+      if (key > 0 && key < 512) {
+        CORE.Input.Keyboard.currentKeyState[key] = y != 0;
+        CORE.Input.Keyboard.keyRepeatInFrame[key] = y == 2;
+        if (y == 1) {
+          if (key == CORE.Input.Keyboard.exitKey) {
+            CORE.Window.shouldClose = true;
+          }
+          if (CORE.Input.Keyboard.keyPressedQueueCount < 16) {
+            CORE.Input.Keyboard
+                .keyPressedQueue[CORE.Input.Keyboard.keyPressedQueueCount++] = key;
+          }
+        }
+      }
+    } else if (kind == 9) {
+      CORE.Input.Mouse.cursorLocked = false;
+      ShowCursor();
+    } else if (kind == 8) {
+      CORE.Input.Mouse.currentWheelMove.x += x;
+      CORE.Input.Mouse.currentWheelMove.y += y;
+    }
+  }
+}

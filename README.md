@@ -3,7 +3,7 @@
 Portable C99 implementations of a subset of the [raylib 6.2 API](https://github.com/raysan5/raylib/releases/tag/6.2).
 The separate [raygui C99 module](RAYGUI.md) provides immediate-mode controls.
 Include `<raylib.h>` from a Ziran C program or add this directory to a C99
-compiler's include path and link the math library. Keep the `audio`, `raster` and `zip`
+compiler's include path and link the math library. Keep the `audio`, `host`, `raster` and `zip`
 modules alongside `raylib` at the revisions declared in `zx-package.json`.
 
 ```c
@@ -80,11 +80,23 @@ are 48 names, 63 characters per name, 127 registers and 24 nested expressions.
 Custom vertex stages, integer uniforms, branches, loops and user functions
 are unsupported. Check `IsShaderValid` before drawing.
 
-## Offscreen drawing and input
+## Windows, offscreen drawing and input
 
-Use `SetConfigFlags(FLAG_WINDOW_HIDDEN)` before `InitWindow` to allocate a
-software framebuffer. Visible windows, hardware input and GPU shaders are
-unavailable. Use `PlayAutomationEvent` to inject events and
+ZX applications use `InitWindow` to create a window on Linux or a canvas in
+an active browser document. `EndDrawing` presents the software framebuffer
+and polls input. Use `SwapScreenBuffer` for explicit presentation. The Linux
+provider needs SDL2, X11 and XRandR. In a browser, yield to the event loop
+between frames. A synchronous loop prevents keyboard and pointer events from
+arriving. Browser positions are canvas offsets in the page. Pointer lock is
+asynchronous and requires activation. Browser monitor data is limited to a
+single screen and omits physical dimensions, refresh rate and device name.
+Native window manager operations such as minimize, maximize, fullscreen and
+blocking event waits are Linux only. GPU shaders remain unsupported.
+
+For a headless build, define `ZIRAN_RAYLIB_OFFSCREEN` before including
+`<raylib.h>` to omit the host window service. Set `FLAG_WINDOW_HIDDEN` with
+`SetConfigFlags` before `InitWindow` for offscreen rendering. This also works
+in the standalone C99 header. Use `PlayAutomationEvent` to inject events and
 `PollInputEvents` to advance the frame. Keep drawing and state in one C
 translation unit. The software renderer uses pixel centers and interpolated
 colors. Edge pixels and float rounding may differ from OpenGL. Use RGBA8

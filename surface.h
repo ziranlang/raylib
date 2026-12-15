@@ -394,6 +394,10 @@ static inline bool IsWindowResized(void) {
   return CORE.Window.resizedLastFrame;
 }
 
+#if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+#include "window.h"
+#endif
+
 static inline void SetWindowSize(int width, int height) {
   if (!IsWindowReady()) {
     return;
@@ -402,6 +406,12 @@ static inline void SetWindowSize(int width, int height) {
   if (!next.data) {
     return;
   }
+#if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+  if (zr_host_window && !zr_window_command("size", width, height)) {
+    UnloadImage(next);
+    return;
+  }
+#endif
   zr_replace_image(&zr_screen, next);
   CORE.Window.resizedLastFrame = true;
 }
@@ -410,11 +420,31 @@ static inline void InitWindow(int width, int height, const char *title) {
   if (IsWindowReady()) {
     return;
   }
+#if !defined(ZIRAN_STDIO_H) || defined(ZIRAN_RAYLIB_OFFSCREEN)
   if (!IsWindowHidden()) {
     TraceLog(LOG_ERROR, "ZX requires FLAG_WINDOW_HIDDEN for an offscreen surface");
     return;
   }
+#endif
   zr_screen = GenImageColor(width, height, BLACK);
+  if (!IsImageValid(zr_screen)) {
+    return;
+  }
+#if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+  if (!IsWindowHidden()) {
+    zr_host_window = zx_truth(
+        zr_window_request("open", width, height, zxv_string(title ? title : "")));
+    if (!zr_host_window) {
+      UnloadImage(zr_screen);
+      zr_screen = (Image){0};
+      TraceLog(LOG_ERROR, "Could not open a host window");
+      return;
+    }
+    unsigned int flags = CORE.Window.flags;
+    CORE.Window.flags = 0;
+    SetWindowState(flags);
+  }
+#endif
   CORE.Window.ready = IsImageValid(zr_screen);
   CORE.Time.base = zr_seconds();
   CORE.Window.title = title;
@@ -429,6 +459,12 @@ static inline void zr_close_default_font(void);
 static inline void zr_close_shaders(void);
 
 static inline void CloseWindow(void) {
+#if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+  if (zr_host_window) {
+    zr_window_command("close", 0, 0);
+    zr_host_window = false;
+  }
+#endif
   zr_close_default_font();
   zr_close_shaders();
   while (zr_surfaces) {
@@ -472,6 +508,11 @@ static inline bool IsGestureDetected(unsigned int gesture) {
 }
 
 static inline void SetMousePosition(int x, int y) {
+#if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+  if (zr_host_window) {
+    zr_window_command("warp", x, y);
+  }
+#endif
   CORE.Input.Mouse.currentPosition = (Vector2){x, y};
 }
 
@@ -496,6 +537,9 @@ static inline void PollInputEvents(void) {
   memset(CORE.Input.Gamepad.ready, 0, sizeof(CORE.Input.Gamepad.ready));
   memcpy(CORE.Input.Touch.previousPosition, CORE.Input.Touch.position,
          sizeof(CORE.Input.Touch.position));
+#if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+  zr_poll_window();
+#endif
   CORE.Input.Touch.position[0] = CORE.Input.Mouse.currentPosition;
   UpdateGestures();
 }
@@ -511,6 +555,11 @@ static inline void BeginDrawing(void) {
 
 static inline void EndDrawing(void) {
   zr_record_input();
+#if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+  if (zr_host_window) {
+    SwapScreenBuffer();
+  }
+#endif
   CORE.Time.current = GetTime();
   CORE.Time.draw = CORE.Time.current - CORE.Time.previous;
   CORE.Time.frame = CORE.Time.update + CORE.Time.draw;
