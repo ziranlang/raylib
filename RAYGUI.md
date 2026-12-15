@@ -23,12 +23,26 @@ int main(void) {
 ```
 
 Use `GuiLoadStyleDefault` before configuring controls. Call `GuiSetFont` with
-an owned font atlas for text. Supply 16×16 monochrome icons in `GuiGetIcons()`
-when using icons. This port does not bundle the default font or icon sheet.
-Buttons, toggles, checkboxes, sliders, progress bars, panels, grids and color
-controls draw on the current offscreen surface. Feed input to `PlayAutomationEvent`
-and advance frames with `PollInputEvents` or `EndDrawing`. Keep the UI in one
-translation unit. The typed ZX entry exposes `GuiSetStyle` and `GuiGetStyle`.
+an owned font atlas for text. The default style uses the built-in Latin-1 font and
+16×16 monochrome icon sheet. `GuiGetIcons()` exposes the active icon data.
+Buttons, lists, text and value boxes, tabs, dialog boxes, scroll panels,
+toggles, sliders, grids and color controls draw on the offscreen surface.
+`GuiLoadStyle` reads property records from text and binary rGS styles.
+`GuiLoadStyleFromMemory` reads binary rGS properties. Load fonts separately
+with `GuiSetFont`. Use `GuiLoadIcons` or `GuiLoadIconsFromMemory` for rGI
+files with 16×16 icons. When requesting names, free each returned name and
+the pointer array with `MemFree`.
 
-Use `npm run coverage:raygui` from the Ziran source checkout to compare the
-measured subset against upstream. All public declarations stay in the inventory.
+Feed input to `PlayAutomationEvent` and advance frames with `PollInputEvents`
+or `EndDrawing`. Keep the UI in one translation unit. System clipboard paste
+and embedded style fonts are unavailable. The typed ZX entry exposes style,
+state, alpha, icon scale and locking operations directly and on `Raygui`.
+The [button state example](https://git.waozi.xyz/ziran/ziran/src/branch/master/examples/raygui)
+uses C, TypeScript, JavaScript, Lua, Java and Python callers with a shared
+preview. Run `./ziran run examples/raygui/py.tsx` in the SDK or substitute
+`c`, `ts`, `js`, `lua` or `java` for `py`.
+
+Run `npm run coverage:raygui` in the Ziran checkout to compare control
+results, state transitions, style data and selected pixels with raygui 5.0.
+The report lists the cases measured for each public function. A passing case
+covers only those inputs and observations.

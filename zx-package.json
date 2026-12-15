@@ -17,12 +17,18 @@
     "include": [
       "raylib.h",
       "camera.h",
+      "mesh.h",
       "colors.h",
       "convert.h",
       "data.h",
+      "wave.h",
       "files.h",
+      "font.h",
+      "icons.h",
       "image.h",
+      "random.h",
       "input.h",
+      "automation.h",
       "painting.h",
       "raster.h",
       "shapes.h",
@@ -30,6 +36,7 @@
       "text.h",
       "types.h",
       "unicode.h",
+      "controls.h",
       "raygui.h"
     ]
   },

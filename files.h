@@ -16,7 +16,7 @@ static inline bool IsPathDirectory(const char *path) {
   return !IsPathFile(path);
 }
 
-static inline unsigned char *LoadFileData(const char *path, int *size) {
+static inline unsigned char *zr_read_file(const char *path, int *size) {
   if (size) {
     *size = 0;
   }
@@ -48,7 +48,7 @@ static inline void UnloadFileData(unsigned char *data) {
   free(data);
 }
 
-static inline bool SaveFileData(const char *path, const void *data, int n) {
+static inline bool zr_write_file(const char *path, const void *data, int n) {
   if (!path || n < 0 || (!data && n)) {
     return false;
   }
@@ -60,8 +60,50 @@ static inline bool SaveFileData(const char *path, const void *data, int n) {
   return fclose(f) == 0 && ok;
 }
 
+typedef unsigned char *(*LoadFileDataCallback)(const char *, int *);
+static LoadFileDataCallback zr_load_data;
+
+static inline void SetLoadFileDataCallback(LoadFileDataCallback callback) {
+  zr_load_data = callback;
+}
+
+typedef bool (*SaveFileDataCallback)(const char *, const void *, int);
+static SaveFileDataCallback zr_save_data;
+
+static inline void SetSaveFileDataCallback(SaveFileDataCallback callback) {
+  zr_save_data = callback;
+}
+
+typedef char *(*LoadFileTextCallback)(const char *);
+static LoadFileTextCallback zr_load_text;
+
+static inline void SetLoadFileTextCallback(LoadFileTextCallback callback) {
+  zr_load_text = callback;
+}
+
+typedef bool (*SaveFileTextCallback)(const char *, const char *);
+static SaveFileTextCallback zr_save_text;
+
+static inline void SetSaveFileTextCallback(SaveFileTextCallback callback) {
+  zr_save_text = callback;
+}
+
+static inline unsigned char *LoadFileData(const char *path, int *size) {
+  int localSize = 0;
+  if (!size) {
+    size = &localSize;
+  }
+  *size = 0;
+  return zr_load_data ? zr_load_data(path, size) : zr_read_file(path, size);
+}
+
+static inline bool SaveFileData(const char *path, const void *data, int size) {
+  return zr_save_data ? zr_save_data(path, data, size)
+                      : zr_write_file(path, data, size);
+}
+
 static inline char *LoadFileText(const char *path) {
-  return (char *)LoadFileData(path, NULL);
+  return zr_load_text ? zr_load_text(path) : (char *)zr_read_file(path, NULL);
 }
 
 static inline void UnloadFileText(char *p) {
@@ -69,7 +111,8 @@ static inline void UnloadFileText(char *p) {
 }
 
 static inline bool SaveFileText(const char *path, const char *text) {
-  return text && SaveFileData(path, (void *)text, (int)strlen(text));
+  return zr_save_text ? zr_save_text(path, text)
+                      : text && zr_write_file(path, text, (int)strlen(text));
 }
 
 static inline int FileRename(const char *from, const char *to) {

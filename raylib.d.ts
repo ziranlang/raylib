@@ -4,3 +4,14 @@ export declare const CheckCollisionRecs: (
   b: { x: number; y: number; width: number; height: number }
 ) => boolean;
 export declare const ColorLerpRGBA: (a: number, b: number, factor: number) => number;
+export declare const ColorBrightnessRGBA: (rgba: number, factor: number) => number;
+export declare const ColorContrastRGBA: (rgba: number, contrast: number) => number;
+export declare const Raylib: {
+  CheckCollisionRecs(
+    a: { x: number; y: number; width: number; height: number },
+    b: { x: number; y: number; width: number; height: number }
+  ): boolean;
+  ColorLerpRGBA(a: number, b: number, factor: number): number;
+  ColorBrightnessRGBA(rgba: number, factor: number): number;
+  ColorContrastRGBA(rgba: number, contrast: number): number;
+};

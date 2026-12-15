@@ -5,3 +5,27 @@ export declare const GuiSetStyle: (
   value: number
 ) => void;
 export declare const GuiGetStyle: (control: number, property: number) => number;
+export declare const GuiEnable: () => void;
+export declare const GuiDisable: () => void;
+export declare const GuiLock: () => void;
+export declare const GuiUnlock: () => void;
+export declare const GuiLoadStyleDefault: () => void;
+export declare const GuiGetState: () => number;
+export declare const GuiIsLocked: () => boolean;
+export declare const GuiSetState: (state: number) => void;
+export declare const GuiSetAlpha: (alpha: number) => void;
+export declare const GuiSetIconScale: (scale: number) => void;
+export declare const Raygui: {
+  GuiSetStyle(control: number, property: number, value: number): void;
+  GuiGetStyle(control: number, property: number): number;
+  GuiEnable(): void;
+  GuiDisable(): void;
+  GuiLock(): void;
+  GuiUnlock(): void;
+  GuiLoadStyleDefault(): void;
+  GuiGetState(): number;
+  GuiIsLocked(): boolean;
+  GuiSetState(state: number): void;
+  GuiSetAlpha(alpha: number): void;
+  GuiSetIconScale(scale: number): void;
+};

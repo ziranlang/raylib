@@ -147,6 +147,20 @@ static inline bool CheckCollisionCircleLine(Vector2 c, float radius, Vector2 a,
   return CheckCollisionPointCircle(c, (Vector2){a.x + x * t, a.y + y * t}, radius);
 }
 
+/* raylib tests the dominant axis and uses an open margin. */
+static inline bool CheckCollisionPointLine(Vector2 point, Vector2 a, Vector2 b,
+                                           int threshold) {
+  float dx = b.x - a.x, dy = b.y - a.y;
+  float area = (point.x - a.x) * dy - (point.y - a.y) * dx;
+  if (fabs(area) >= threshold * fmax(fabs(dx), fabs(dy))) {
+    return false;
+  }
+  if (fabs(dx) >= fabs(dy)) {
+    return point.x >= fmin(a.x, b.x) && point.x <= fmax(a.x, b.x);
+  }
+  return point.y >= fmin(a.y, b.y) && point.y <= fmax(a.y, b.y);
+}
+
 static inline bool CheckCollisionPointTriangle(Vector2 p, Vector2 a, Vector2 b,
                                                Vector2 c) {
   float u = zr_cross(a, b, p), v = zr_cross(b, c, p), w = zr_cross(c, a, p);
@@ -238,15 +252,19 @@ static inline Vector2 GetSplinePointCatmullRom(Vector2 a, Vector2 b, Vector2 c,
 #include "types.h"
 #include "colors.h"
 #include "image.h"
+#include "random.h"
 #include "text.h"
 #include "unicode.h"
 #include "files.h"
 #include "data.h"
+#include "wave.h"
 #include "convert.h"
 #include "painting.h"
 #include "camera.h"
+#include "mesh.h"
 #include "input.h"
 #include "surface.h"
 #include "raster.h"
 #include "shapes.h"
+#include "font.h"
 #endif

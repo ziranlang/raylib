@@ -1432,109 +1432,89 @@ static inline void ImageKernelConvolution(Image *image, const float *kernel,
   ImageFormat(image, format);
 }
 
+/* raylib rounds each sliding sum to binary32. ZX evaluates arithmetic in
+ * double precision, so preserve ties-to-even before the byte conversion. */
+static inline double zr_blur_float(double value) {
+  int exponent;
+  double mantissa = frexp(value, &exponent);
+  return ldexp(nearbyint(mantissa * 16777216.0), exponent - 24);
+}
+
 static inline void ImageBlurGaussian(Image *image, int blurSize) {
-  if ((image->data == NULL) || (image->width == 0) || (image->height == 0)) {
+  if (!image || !IsImageValid(*image) || blurSize < 1 || blurSize > image->width ||
+      blurSize > image->height) {
+    return;
+  }
+  int w = image->width, h = image->height;
+  int bytes = GetPixelDataSize(w, h, PIXELFORMAT_UNCOMPRESSED_R32);
+  if (!bytes) {
+    return;
+  }
+  if (bytes > 1073741823) {
+    return;
+  }
+  double *rows = malloc(2 * bytes);
+  if (!rows) {
     return;
   }
   ImageAlphaPremultiply(image);
   Color *pixels = LoadImageColors(*image);
-  Vector4 *pixelsCopy1 =
-      (Vector4 *)malloc((image->height) * (image->width) * sizeof(Vector4));
-  Vector4 *pixelsCopy2 =
-      (Vector4 *)malloc((image->height) * (image->width) * sizeof(Vector4));
-  for (int i = 0; i < (image->height * image->width); i++) {
-    pixelsCopy1[i].x = pixels[i].r;
-    pixelsCopy1[i].y = pixels[i].g;
-    pixelsCopy1[i].z = pixels[i].b;
-    pixelsCopy1[i].w = pixels[i].a;
+  if (!pixels) {
+    free(rows);
+    return;
   }
-  for (int j = 0; j < 4; j++) {
-    for (int row = 0; row < image->height; row++) {
-      float avgR = 0.0f;
-      float avgG = 0.0f;
-      float avgB = 0.0f;
-      float avgAlpha = 0.0f;
-      int convolutionSize = blurSize;
-      for (int i = 0; i < blurSize; i++) {
-        avgR += pixelsCopy1[row * image->width + i].x;
-        avgG += pixelsCopy1[row * image->width + i].y;
-        avgB += pixelsCopy1[row * image->width + i].z;
-        avgAlpha += pixelsCopy1[row * image->width + i].w;
+  unsigned char *data = (unsigned char *)pixels;
+  /* The horizontal input is integral. Only the vertical pass sums fractions.
+   * Reuse one channel's workspace across the four box filter iterations. */
+  for (int pass = 0; pass < 4; pass++) {
+    for (int channel = 0; channel < 4; channel++) {
+      for (int y = 0; y < h; y++) {
+        int sum = 0, count = 0;
+        for (int x = -blurSize; x < w; x++) {
+          if (x > blurSize) {
+            sum -= data[4 * (y * w + x - blurSize - 1) + channel];
+            count--;
+          }
+          if (x + blurSize < w) {
+            sum += data[4 * (y * w + x + blurSize) + channel];
+            count++;
+          }
+          if (x >= 0) {
+            rows[y * w + x] = zr_blur_float((double)sum / count);
+          }
+        }
       }
-      for (int x = 0; x < image->width; x++) {
-        if (x - blurSize - 1 >= 0) {
-          avgR -= pixelsCopy1[row * image->width + x - blurSize - 1].x;
-          avgG -= pixelsCopy1[row * image->width + x - blurSize - 1].y;
-          avgB -= pixelsCopy1[row * image->width + x - blurSize - 1].z;
-          avgAlpha -= pixelsCopy1[row * image->width + x - blurSize - 1].w;
-          convolutionSize--;
+      for (int x = 0; x < w; x++) {
+        double sum = 0;
+        int count = 0;
+        for (int y = -blurSize; y < h; y++) {
+          if (y > blurSize) {
+            sum = zr_blur_float(sum - rows[(y - blurSize - 1) * w + x]);
+            count--;
+          }
+          if (y + blurSize < h) {
+            sum = zr_blur_float(sum + rows[(y + blurSize) * w + x]);
+            count++;
+          }
+          if (y >= 0) {
+            data[4 * (y * w + x) + channel] = (unsigned char)zr_blur_float(sum / count);
+          }
         }
-        if (x + blurSize < image->width) {
-          avgR += pixelsCopy1[row * image->width + x + blurSize].x;
-          avgG += pixelsCopy1[row * image->width + x + blurSize].y;
-          avgB += pixelsCopy1[row * image->width + x + blurSize].z;
-          avgAlpha += pixelsCopy1[row * image->width + x + blurSize].w;
-          convolutionSize++;
-        }
-        pixelsCopy2[row * image->width + x].x = avgR / convolutionSize;
-        pixelsCopy2[row * image->width + x].y = avgG / convolutionSize;
-        pixelsCopy2[row * image->width + x].z = avgB / convolutionSize;
-        pixelsCopy2[row * image->width + x].w = avgAlpha / convolutionSize;
-      }
-    }
-    for (int col = 0; col < image->width; col++) {
-      float avgR = 0.0f;
-      float avgG = 0.0f;
-      float avgB = 0.0f;
-      float avgAlpha = 0.0f;
-      int convolutionSize = blurSize;
-      for (int i = 0; i < blurSize; i++) {
-        avgR += pixelsCopy2[i * image->width + col].x;
-        avgG += pixelsCopy2[i * image->width + col].y;
-        avgB += pixelsCopy2[i * image->width + col].z;
-        avgAlpha += pixelsCopy2[i * image->width + col].w;
-      }
-      for (int y = 0; y < image->height; y++) {
-        if (y - blurSize - 1 >= 0) {
-          avgR -= pixelsCopy2[(y - blurSize - 1) * image->width + col].x;
-          avgG -= pixelsCopy2[(y - blurSize - 1) * image->width + col].y;
-          avgB -= pixelsCopy2[(y - blurSize - 1) * image->width + col].z;
-          avgAlpha -= pixelsCopy2[(y - blurSize - 1) * image->width + col].w;
-          convolutionSize--;
-        }
-        if (y + blurSize < image->height) {
-          avgR += pixelsCopy2[(y + blurSize) * image->width + col].x;
-          avgG += pixelsCopy2[(y + blurSize) * image->width + col].y;
-          avgB += pixelsCopy2[(y + blurSize) * image->width + col].z;
-          avgAlpha += pixelsCopy2[(y + blurSize) * image->width + col].w;
-          convolutionSize++;
-        }
-        pixelsCopy1[y * image->width + col].x = (unsigned char)(avgR / convolutionSize);
-        pixelsCopy1[y * image->width + col].y = (unsigned char)(avgG / convolutionSize);
-        pixelsCopy1[y * image->width + col].z = (unsigned char)(avgB / convolutionSize);
-        pixelsCopy1[y * image->width + col].w =
-            (unsigned char)(avgAlpha / convolutionSize);
       }
     }
   }
-  for (int i = 0; i < (image->width) * (image->height); i++) {
-    if (pixelsCopy1[i].w == 0.0f) {
-      pixels[i].r = 0;
-      pixels[i].g = 0;
-      pixels[i].b = 0;
-      pixels[i].a = 0;
-    } else if (pixelsCopy1[i].w <= 255.0f) {
-      float alpha = pixelsCopy1[i].w / 255.0f;
-      pixels[i].r = (unsigned char)fmin(pixelsCopy1[i].x / alpha, 255.0);
-      pixels[i].g = (unsigned char)fmin(pixelsCopy1[i].y / alpha, 255.0);
-      pixels[i].b = (unsigned char)fmin(pixelsCopy1[i].z / alpha, 255.0);
-      pixels[i].a = (unsigned char)pixelsCopy1[i].w;
+  free(rows);
+  for (int i = 0; i < w * h; i++) {
+    double alpha = zr_blur_float(pixels[i].a / 255.0);
+    for (int channel = 0; channel < 3; channel++) {
+      int index = 4 * i + channel;
+      data[index] = alpha > 0
+                        ? (unsigned char)fmin(zr_blur_float(data[index] / alpha), 255.0)
+                        : 0;
     }
   }
   int format = image->format;
   free(image->data);
-  free(pixelsCopy1);
-  free(pixelsCopy2);
   image->data = pixels;
   image->format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
   ImageFormat(image, format);

@@ -247,6 +247,22 @@ static inline bool IsWindowHidden(void) {
   return IsWindowState(FLAG_WINDOW_HIDDEN);
 }
 
+static inline bool IsWindowFullscreen(void) {
+  return IsWindowState(FLAG_FULLSCREEN_MODE);
+}
+
+static inline bool IsWindowMinimized(void) {
+  return IsWindowState(FLAG_WINDOW_MINIMIZED);
+}
+
+static inline bool IsWindowMaximized(void) {
+  return IsWindowState(FLAG_WINDOW_MAXIMIZED);
+}
+
+static inline bool IsWindowFocused(void) {
+  return !IsWindowState(FLAG_WINDOW_UNFOCUSED);
+}
+
 static inline bool IsWindowReady(void) {
   return CORE.Window.ready;
 }
@@ -305,7 +321,10 @@ static inline void InitWindow(int width, int height, const char *title) {
   GESTURES.enabledFlags = 0xffffffffU;
 }
 
+static inline void zr_close_default_font(void);
+
 static inline void CloseWindow(void) {
+  zr_close_default_font();
   while (zr_surfaces) {
     Texture2D t = {0};
     t.id = zr_surfaces->id;
@@ -364,6 +383,8 @@ static inline void PollInputEvents(void) {
   memcpy(CORE.Input.Touch.previousTouchState, CORE.Input.Touch.currentTouchState,
          sizeof(CORE.Input.Touch.currentTouchState));
   memset(CORE.Input.Gamepad.ready, 0, sizeof(CORE.Input.Gamepad.ready));
+  memcpy(CORE.Input.Touch.previousPosition, CORE.Input.Touch.position,
+         sizeof(CORE.Input.Touch.position));
   CORE.Input.Touch.position[0] = CORE.Input.Mouse.currentPosition;
   GESTURES.current = 0;
 }
@@ -375,6 +396,7 @@ static inline void BeginDrawing(void) {
 }
 
 static inline void EndDrawing(void) {
+  zr_record_input();
   CORE.Time.frameCounter++;
   PollInputEvents();
 }

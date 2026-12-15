@@ -21,7 +21,10 @@ int main(void) {
 
 The C99 header supports CPU images, texture readback, 2D and 3D primitives,
 camera transforms, collision queries, UTF-8, caller-supplied font atlases,
-files, checksums, PCM wave data and replayed input. Source adapted from
+file callbacks, checksums, seeded random sequences, RIFF/WAVE files and
+recorded input. Mesh generation covers polygons, planes and cubes. Use
+`GetMeshBoundingBox` and `GetRayCollisionMesh` with CPU vertex data, then
+free generated geometry with `UnloadMesh`. Source adapted from
 raylib is marked and distributed under `RAYLIB-LICENSE`.
 
 Use `SetConfigFlags(FLAG_WINDOW_HIDDEN)` before `InitWindow` to allocate a
@@ -34,9 +37,19 @@ for drawing, transformations and texture readback. `ImageResize` uses bilinear
 interpolation. Free owned images, textures and render textures with their
 matching unload functions. C stdio uses the ZX image's file namespace.
 
-The typed ZX entry exposes `CheckCollisionRecs` and `ColorLerpRGBA` for
-cross-language callers. The latter takes two unsigned packed RGBA values and
-an interpolation factor.
+Use `LoadWaveFromMemory` with `.wav` for little-endian 8-bit or 16-bit PCM
+and 32-bit IEEE float. `ExportWave` writes WAV or raw samples. Release the
+result of `LoadWave` with `UnloadWave`. Automation lists use text `c` and `e`
+records. Set a list and base frame before recording. `EndDrawing` records
+input and advances the frame. Stop recording before replaying events.
+
+The typed ZX entry publishes `CheckCollisionRecs`, `ColorLerpRGBA`,
+`ColorBrightnessRGBA` and `ColorContrastRGBA` individually and on `Raylib`.
+Colors are unsigned packed RGBA values. The [palette example](https://git.waozi.xyz/ziran/ziran/src/branch/master/examples/raylib)
+uses the same C implementation from C, TypeScript, JavaScript, Lua, Java and
+Python. In the SDK, run `./ziran run examples/raylib/java.tsx` or substitute
+`c`, `ts`, `js`, `lua` or `py` for `java` to choose a different caller.
+Each launcher passes the selected sample to the shared preview.
 
 Run `npm run coverage:raylib` in the Ziran checkout to compare the C interface
 with upstream. The report counts all public functions in the pinned header.

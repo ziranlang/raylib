@@ -320,3 +320,26 @@ typedef enum {
   NPATCH_THREE_PATCH_VERTICAL,
   NPATCH_THREE_PATCH_HORIZONTAL
 } NPatchLayout;
+
+typedef struct Mesh {
+  int vertexCount;
+  int triangleCount;
+
+  float *vertices;
+  float *texcoords;
+  float *texcoords2;
+  float *normals;
+  float *tangents;
+  unsigned char *colors;
+  unsigned short *indices;
+
+  int boneCount;
+  unsigned char *boneIndices;
+  float *boneWeights;
+
+  float *animVertices;
+  float *animNormals;
+
+  unsigned int vaoId;
+  unsigned int *vboId;
+} Mesh;

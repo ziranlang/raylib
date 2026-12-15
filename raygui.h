@@ -8,8 +8,7 @@
 #define RAYGUI_VERSION_MINOR 0
 #define RAYGUI_VERSION_PATCH 0
 
-/* Programs supply their own 16x16 monochrome icons through GuiGetIcons(). */
-static unsigned int zgui_icons[512 * 8];
+#include "icons.h"
 static int guiIconScale = 1;
 
 static inline void GuiSetIconScale(int scale) {
@@ -1849,6 +1848,8 @@ static inline void GuiLoadStyleDefault(void) {
   GuiSetStyle(COLORPICKER, HUEBAR_PADDING, 8);
   GuiSetStyle(COLORPICKER, HUEBAR_SELECTOR_HEIGHT, 8);
   GuiSetStyle(COLORPICKER, HUEBAR_SELECTOR_OVERFLOW, 2);
-  guiFont = (Font){0};
+  guiFont = GetFontDefault();
 }
+
+#include "controls.h"
 #endif

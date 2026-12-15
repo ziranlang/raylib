@@ -487,7 +487,12 @@ static inline int GetTouchPointCount(void) {
   return CORE.Input.Touch.pointCount;
 }
 
+#include "automation.h"
+
 static inline void PlayAutomationEvent(AutomationEvent event) {
+  if (zr_recording) {
+    return;
+  }
   int index = event.params[0], button = event.params[1];
   if (event.type <= INPUT_KEY_RELEASED && (index < 0 || index >= 512)) {
     return;
