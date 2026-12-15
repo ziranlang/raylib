@@ -113,6 +113,41 @@ static inline void SetWindowIcons(Image *images, int count) {
   }
 }
 
+static inline void *GetWindowHandle(void) {
+  // The GLFW X11 interface returns the address of a Window, not an XID cast
+  // to a pointer. No native address crosses the provider boundary.
+  static unsigned long xid;
+  zx_value handle = zr_window_query("x11Window", 0, 0);
+  if (!zxv_is_number(handle)) {
+    return NULL;
+  }
+  xid = (unsigned long)zx_number(handle);
+  return xid ? &xid : NULL;
+}
+
+static char *zr_clipboard_text;
+
+static inline const char *GetClipboardText(void) {
+  free(zr_clipboard_text);
+  zr_clipboard_text = NULL;
+  zx_value text = zr_window_query("clipboardRead", 0, 0);
+  if (!zxv_is_string(text) || zx_length(text) > (INT_MAX - 1) / 3) {
+    return NULL;
+  }
+  int size = 3 * (int)zx_length(text) + 1;
+  zr_clipboard_text = malloc(size);
+  return zr_clipboard_text ? zr_window_string(text, zr_clipboard_text, size) : NULL;
+}
+
+static inline void SetClipboardText(const char *text) {
+  if (text && zr_host_window) {
+    zx_value result = zr_window_request("clipboardWrite", 0, 0, zxv_string(text));
+    if (zxv_equal(result, zxv_boolean(0))) {
+      TraceLog(LOG_WARNING, "Could not write clipboard text");
+    }
+  }
+}
+
 static inline void OpenURL(const char *url) {
   if (url && !strchr(url, '\'')) {
     zr_window_request("openURL", 0, 0, zxv_string(url));
@@ -195,7 +230,9 @@ static inline int GetMonitorRefreshRate(int monitor) {
 static inline const char *GetMonitorName(int monitor) {
   static char name[256];
   zx_value info = zr_window_query("monitor", monitor, 0);
-  return zxv_is_array(info) ? zr_window_string(zx_get(info, 7), name, 256) : NULL;
+  const char *label =
+      zxv_is_array(info) ? zr_window_string(zx_get(info, 7), name, sizeof name) : NULL;
+  return label ? label : "";
 }
 
 static inline void SetWindowMonitor(int monitor) {

@@ -396,6 +396,7 @@ static inline bool IsWindowResized(void) {
 
 #if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
 #include "window.h"
+#include "gamepad.h"
 #endif
 
 static inline void SetWindowSize(int width, int height) {
@@ -460,6 +461,9 @@ static inline void zr_close_shaders(void);
 
 static inline void CloseWindow(void) {
 #if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+  zr_clear_mappings();
+  free(zr_clipboard_text);
+  zr_clipboard_text = NULL;
   if (zr_host_window) {
     zr_clear_pending_drop();
     UnloadDroppedFiles(zr_dropped);
@@ -540,6 +544,7 @@ static inline void PollInputEvents(void) {
   memcpy(CORE.Input.Touch.previousPosition, CORE.Input.Touch.position,
          sizeof(CORE.Input.Touch.position));
 #if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+  zr_poll_gamepads();
   zr_poll_window();
 #endif
   CORE.Input.Touch.position[0] = CORE.Input.Mouse.currentPosition;

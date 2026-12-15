@@ -88,8 +88,27 @@ and polls input. Use `SwapScreenBuffer` for explicit presentation. The Linux
 provider needs SDL2, X11 and XRandR. In a browser, yield to the event loop
 between frames. A synchronous loop prevents keyboard and pointer events from
 arriving. Browser positions are canvas offsets in the page. Pointer lock is
-asynchronous and requires activation. Browser monitor data is limited to a
-single screen and omits physical dimensions, refresh rate and device name.
+asynchronous and requires activation. Browser display names and enumeration
+require Window Management permission before startup. `GetMonitorName` returns
+an empty string for invalid indices and unavailable labels. Browser screens
+omit physical dimensions and refresh rate.
+
+On X11, `GetWindowHandle()` returns the address of an `unsigned long` holding
+the window ID. It is valid only while the window is open. `GetClipboardText()`
+returns borrowed text from SDL until the next read or `CloseWindow()`. Browsers
+provide neither an X11 handle nor synchronous clipboard reads. Both functions
+return `NULL` there. `SetClipboardText()` writes UTF-8 text with an open window.
+Use a user action in a secure browser context and yield to the event loop for
+the asynchronous write. Browser permission rules apply.
+
+After `InitWindow`, use `SetGamepadMappings` to load newline-separated SDL
+controller mappings. The last matching record for a GUID takes effect on the
+next `PollInputEvents`. `CloseWindow` releases the mappings. Linux uses SDL
+joystick data. Browsers expose up to four slots through the Gamepad API and
+may withhold identifiers. A custom browser mapping requires vendor and product
+IDs and a USB GUID with version zero. Use `platform:Web` for browser-only
+records or omit `platform` for a mapping shared with Linux.
+
 `SetWindowIcons` accepts an array of RGBA8 images and replaces the X11 window
 icon list or the browser canvas's favicon links. The combined list including
 two size fields per image must fit in 4,194,304 words. `SetExitKey` changes

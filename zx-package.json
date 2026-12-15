@@ -5,7 +5,7 @@
   "description": "C99 raylib geometry, software rendering, images, text, input, audio and data processing for ZX.",
   "dependencies": {
     "ziran/audio": "1ee82bd8b3369f72dff28be0834e0f70472eb30d",
-    "ziran/host": "c80ed3853a8e8016491c70464194e343913d0751",
+    "ziran/host": "f459bef49305655d6d9228360141d2a1411b5732",
     "ziran/raster": "5d7088c6e816dafa9f9a7f42a5a5e04602bbbde0",
     "ziran/zip": "a2bb6da55d123f3cb62ba148e64088cb50854481"
   },
@@ -50,6 +50,7 @@
       "shapes.h",
       "surface.h",
       "window.h",
+      "gamepad.h",
       "text.h",
       "types.h",
       "unicode.h",
