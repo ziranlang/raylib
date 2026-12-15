@@ -426,9 +426,11 @@ static inline void InitWindow(int width, int height, const char *title) {
 }
 
 static inline void zr_close_default_font(void);
+static inline void zr_close_shaders(void);
 
 static inline void CloseWindow(void) {
   zr_close_default_font();
+  zr_close_shaders();
   while (zr_surfaces) {
     Texture2D t = {0};
     t.id = zr_surfaces->id;

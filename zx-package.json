@@ -54,6 +54,8 @@
       "controls.h",
       "raygui.h",
       "model.h",
+      "shader.h",
+      "fragment.h",
       "obj.h",
       "iqm.h",
       "parametric.h",
@@ -61,10 +63,5 @@
       "directories.h"
     ]
   },
-  "assets": [
-    "LICENSE",
-    "RAYLIB-LICENSE",
-    "RAYGUI-LICENSE",
-    "PAR-SHAPES-LICENSE"
-  ]
+  "assets": ["LICENSE", "RAYLIB-LICENSE", "RAYGUI-LICENSE", "PAR-SHAPES-LICENSE"]
 }

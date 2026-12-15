@@ -40,11 +40,47 @@ wireframe models with the built-in texture and color pipeline. Inspect the
 shader from `LoadMaterialDefault` with `IsShaderValid`, `GetShaderLocation`
 and `GetShaderLocationAttrib`. Its vertex inputs are `vertexPosition`,
 `vertexTexCoord` and `vertexColor`. Its uniforms are `mvp`, `texture0` and
-`colDiffuse`. Unused locations are −1. Custom GLSL programs are unsupported.
+`colDiffuse`. Unused locations are −1.
 `UnloadModel` releases mesh storage and material maps. Unload shared textures
 separately.
 `LoadModelAnimations` reads IQM v2 animation clips. `UpdateModelAnimationEx`
 blends two clips on a supplied skeleton and applies vertex skinning.
+
+## Fragment shaders
+
+`LoadShader(NULL, file)` and `LoadShaderFromMemory(NULL, source)` compile a
+subset of GLSL 330 into operations for the software rasterizer. The built-in
+vertex stage supplies `fragTexCoord` and `fragColor`. For example, the following
+shader swaps red and blue while preserving the texture's alpha and draw tint.
+
+```c
+Shader swap = LoadShaderFromMemory(
+    NULL, "#version 330\nin vec2 fragTexCoord; in vec4 fragColor;\n"
+          "uniform sampler2D texture0; out vec4 pixel;\n"
+          "void main() { pixel = texture(texture0, fragTexCoord).bgra * fragColor; }");
+if (IsShaderValid(swap)) {
+  BeginShaderMode(swap);
+  DrawTexture(texture, 0, 0, WHITE);
+  EndShaderMode();
+}
+UnloadShader(swap);
+```
+
+Use `GetShaderLocation` and `SetShaderValue` for float and `vec2` through
+`vec4` uniforms. `SetShaderValueV` writes consecutive elements of an array.
+Use `SetShaderValueMatrix` for a `mat4` multiplied by a `vec4` and
+`SetShaderValueTexture` for an additional `sampler2D`. `UnloadMaterial` owns
+and releases a custom shader assigned to a material. Release a standalone
+shader with `UnloadShader`, even when compilation fails.
+
+The fragment stage accepts initialized local values followed by one `vec4`
+output assignment. It supports arithmetic, constant array indices, vector
+constructors, channel selection, `texture`, `mix`, `dot` and `clamp`. Limits
+are 48 names, 63 characters per name, 127 registers and 24 nested expressions.
+Custom vertex stages, integer uniforms, branches, loops and user functions
+are unsupported. Check `IsShaderValid` before drawing.
+
+## Offscreen drawing and input
 
 Use `SetConfigFlags(FLAG_WINDOW_HIDDEN)` before `InitWindow` to allocate a
 software framebuffer. Visible windows, hardware input and GPU shaders are
@@ -58,6 +94,8 @@ matching unload functions. `LoadTextureCubemap` reads horizontal or vertical
 strips and both cross layouts. The software texture stores the six square
 faces in +X, −X, +Y, −Y, +Z, −Z order. `GenImagePerlinNoise` creates a
 six-octave grayscale image with an offset and scale.
+
+## Files, images and fonts
 
 C stdio uses the ZX image's file namespace. Its application directory is
 the image root. Use `MakeDirectory` and `ChangeDirectory` to manage paths inside
@@ -83,12 +121,16 @@ and skyline packing. Free the returned rectangles with `MemFree` and release
 the atlas with `UnloadImage`. `ExportFontAsCode` writes a C header with a
 compressed atlas and a loader. Release each loaded font with `UnloadFont`.
 
+## Gestures and stereo rendering
+
 Feed normalized one- or two-point `GestureEvent` samples to `ProcessGestureEvent`.
 `PollInputEvents` advances tap, hold and swipe state. The drag and pinch getters
 report vectors and angles in degrees. Use `BeginVrStereoMode` with a
 `VrStereoConfig` before drawing a 3D scene into a render texture. Each eye
 uses half the target width. `EndVrStereoMode` restores the full viewport.
 The software renderer clips triangles and lines to each eye’s frustum.
+
+## Data and audio
 
 `CompressData` and `DecompressData` handle raw DEFLATE streams.
 
@@ -114,9 +156,11 @@ C99 header supports offline wave operations without a playback service.
   to queue audio. Release with `UnloadMusicStream` before `CloseAudioDevice`.
   Compressed music, audio callbacks and mix processors are unsupported.
 
-Automation lists use text `c` and `e`
-records. Set a list and base frame before recording. `EndDrawing` records
-input and advances the frame. Stop recording before replaying events.
+## Automation and language bindings
+
+Automation lists use text `c` and `e` records. Set a list and base frame
+before recording. `EndDrawing` records input and advances the frame. Stop
+recording before replaying events.
 
 The typed ZX entry publishes `CheckCollisionRecs`, `ColorLerpRGBA`,
 `ColorBrightnessRGBA` and `ColorContrastRGBA` individually and on `Raylib`.

@@ -307,8 +307,13 @@ static inline bool IsShaderValid(Shader shader) {
   return shader.id > 0 && shader.locs != NULL;
 }
 
+#include "shader.h"
+
 static inline int zr_shader_location(Shader shader, const char *name, bool attribute) {
-  if (shader.id != ZR_TEXTURE_PROGRAM || !name) {
+  if (shader.id != ZR_TEXTURE_PROGRAM) {
+    return zr_custom_location(shader, name, attribute);
+  }
+  if (!name) {
     return -1;
   }
   for (unsigned i = 0; i < sizeof(zr_bindings) / sizeof(zr_bindings[0]); i++) {
@@ -352,7 +357,7 @@ static inline Material LoadMaterialDefault(void) {
 }
 
 static inline bool IsMaterialValid(Material material) {
-  return material.maps && material.shader.id == ZR_TEXTURE_PROGRAM;
+  return material.maps && material.shader.id > 0;
 }
 
 static inline void SetMaterialTexture(Material *material, int mapType,
@@ -363,6 +368,9 @@ static inline void SetMaterialTexture(Material *material, int mapType,
 }
 
 static inline void UnloadMaterial(Material material) {
+  if (material.shader.id != ZR_TEXTURE_PROGRAM) {
+    UnloadShader(material.shader);
+  }
   if (!material.maps) {
     return;
   }
@@ -466,6 +474,20 @@ static inline void zr_draw_mesh(Mesh mesh, Material material, Matrix transform,
   Mesh m = storage->mesh;
   MaterialMap map = material.maps[MATERIAL_MAP_DIFFUSE];
   Color base = ColorTint(map.color, tint);
+  zr_program *previous = zr_current_program;
+  zr_program *program = zr_find_program(material.shader);
+  if (material.shader.id != ZR_TEXTURE_PROGRAM && !program) {
+    return;
+  }
+  zr_current_program = program;
+  if (zr_current_program) {
+    int loc = zr_current_program->shader.locs[SHADER_LOC_COLOR_DIFFUSE];
+    zr_register *diffuse = zr_uniform(material.shader, loc, 4);
+    if (diffuse) {
+      zr_store_color(diffuse->value, base);
+    }
+    base = WHITE;
+  }
   rlSetTexture(map.texture.id);
   rlBegin(wires ? RL_LINES : RL_TRIANGLES);
   for (int i = 0; i < m.triangleCount; i++) {
@@ -498,6 +520,7 @@ static inline void zr_draw_mesh(Mesh mesh, Material material, Matrix transform,
   }
   rlEnd();
   rlSetTexture(0);
+  zr_current_program = previous;
 }
 
 static inline void DrawMesh(Mesh mesh, Material material, Matrix transform) {

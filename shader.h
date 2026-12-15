@@ -1,0 +1,221 @@
+/* Custom fragment programs use the same vertex and texture paths as the
+ * built-in shader. Handle lookups never dereference a caller's old locs. */
+#include "fragment.h"
+
+typedef enum {
+  SHADER_UNIFORM_FLOAT,
+  SHADER_UNIFORM_VEC2,
+  SHADER_UNIFORM_VEC3,
+  SHADER_UNIFORM_VEC4,
+  SHADER_UNIFORM_INT,
+  SHADER_UNIFORM_IVEC2,
+  SHADER_UNIFORM_IVEC3,
+  SHADER_UNIFORM_IVEC4,
+  SHADER_UNIFORM_UINT,
+  SHADER_UNIFORM_UIVEC2,
+  SHADER_UNIFORM_UIVEC3,
+  SHADER_UNIFORM_UIVEC4,
+  SHADER_UNIFORM_SAMPLER2D
+} ShaderUniformDataType;
+
+static zr_program *zr_programs;
+static unsigned int zr_next_program = 2;
+
+static inline zr_program *zr_find_program(Shader shader) {
+  for (zr_program *g = zr_programs; g; g = g->next) {
+    if (g->shader.id == shader.id) {
+      return g;
+    }
+  }
+  return NULL;
+}
+
+static inline int zr_custom_location(Shader shader, const char *name, bool attribute) {
+  zr_program *g = zr_find_program(shader);
+  if (!g || !name) {
+    return -1;
+  }
+  if (attribute) {
+    if (!strcmp(name, "vertexPosition")) {
+      return ZR_POSITION;
+    }
+    if (!strcmp(name, "vertexColor") && g->shader.locs[SHADER_LOC_VERTEX_COLOR] >= 0) {
+      return ZR_COLOR;
+    }
+    if (!strcmp(name, "vertexTexCoord") &&
+        g->shader.locs[SHADER_LOC_VERTEX_TEXCOORD01] >= 0) {
+      return ZR_TEXCOORD;
+    }
+    return -1;
+  }
+  if (!strcmp(name, "mvp")) {
+    return 0;
+  }
+  zr_parser p = {g, name};
+  char base[64];
+  if (!zr_identifier(&p, base)) {
+    return -1;
+  }
+  zr_symbol *sym = zr_lookup(g, base);
+  if (!sym || sym >= g->names + g->globals || g->reg[sym->first].op != ZR_UNIFORM) {
+    return -1;
+  }
+  int offset = zr_accept(&p, "[") ? zr_element(&p) : 0;
+  if (*p.source || offset < 0 || offset >= sym->count) {
+    return -1;
+  }
+  for (int i = offset; i < sym->count; i++) {
+    if (g->reg[sym->first + i].live) {
+      return sym->first + offset;
+    }
+  }
+  return -1;
+}
+
+static inline Shader LoadShaderFromMemory(const char *vsCode, const char *fsCode) {
+  if (!vsCode && !fsCode) {
+    return zr_texture_shader();
+  }
+  int *locs = malloc(32 * sizeof(int));
+  if (!locs) {
+    return (Shader){0};
+  }
+  for (int i = 0; i < 32; i++) {
+    locs[i] = -1;
+  }
+  zr_program *g = vsCode ? NULL : calloc(1, sizeof(zr_program));
+  if (!g || !zr_compile_fragment(g, fsCode)) {
+    free(g);
+    TraceLog(LOG_WARNING, "Unsupported or invalid fragment shader");
+    /* raylib returns an allocated all-minus-one table for a failed program. */
+    return (Shader){0, locs};
+  }
+  g->shader = (Shader){zr_next_program++, locs};
+  g->next = zr_programs;
+  zr_programs = g;
+  locs[SHADER_LOC_MATRIX_MVP] = 0;
+  locs[SHADER_LOC_VERTEX_POSITION] = ZR_POSITION;
+  for (int i = 1; i < g->used; i++) {
+    if (!g->reg[i].live) {
+      continue;
+    }
+    if (g->reg[i].op == ZR_UV) {
+      locs[SHADER_LOC_VERTEX_TEXCOORD01] = ZR_TEXCOORD;
+    }
+    if (g->reg[i].op == ZR_TINT) {
+      locs[SHADER_LOC_VERTEX_COLOR] = ZR_COLOR;
+    }
+  }
+  locs[SHADER_LOC_MAP_ALBEDO] = zr_custom_location(g->shader, "texture0", false);
+  locs[SHADER_LOC_MAP_METALNESS] = zr_custom_location(g->shader, "texture1", false);
+  locs[SHADER_LOC_MAP_NORMAL] = zr_custom_location(g->shader, "texture2", false);
+  int diffuse = zr_custom_location(g->shader, "colDiffuse", false);
+  locs[SHADER_LOC_COLOR_DIFFUSE] = diffuse;
+  if (diffuse > 0 && g->reg[diffuse].width == 4) {
+    zr_store_color(g->reg[diffuse].value, WHITE);
+  }
+  return g->shader;
+}
+
+static inline Shader LoadShader(const char *vsFileName, const char *fsFileName) {
+  if (!vsFileName && !fsFileName) {
+    return zr_texture_shader();
+  }
+  if (vsFileName || !fsFileName) {
+    return (Shader){0};
+  }
+  char *source = LoadFileText(fsFileName);
+  if (!source) {
+    return (Shader){0};
+  }
+  Shader shader = LoadShaderFromMemory(NULL, source);
+  UnloadFileText(source);
+  return shader;
+}
+
+static inline void BeginShaderMode(Shader shader) {
+  zr_current_program = zr_find_program(shader);
+}
+
+static inline void EndShaderMode(void) {
+  zr_current_program = NULL;
+}
+
+static inline void UnloadShader(Shader shader) {
+  if (!shader.id) {
+    free(shader.locs);
+    return;
+  }
+  zr_program **link = &zr_programs;
+  while (*link) {
+    zr_program *g = *link;
+    if (g->shader.id == shader.id) {
+      if (zr_current_program == g) {
+        EndShaderMode();
+      }
+      *link = g->next;
+      free(g->shader.locs);
+      free(g);
+      return;
+    }
+    link = &g->next;
+  }
+}
+
+static inline void zr_close_shaders(void) {
+  while (zr_programs) {
+    UnloadShader(zr_programs->shader);
+  }
+}
+
+static inline zr_register *zr_uniform(Shader shader, int loc, int width) {
+  zr_program *g = zr_find_program(shader);
+  if (!g || loc <= 0 || loc >= g->used) {
+    return NULL;
+  }
+  zr_register *r = &g->reg[loc];
+  return r->op == ZR_UNIFORM && r->width == width ? r : NULL;
+}
+
+static inline void SetShaderValueV(Shader shader, int locIndex, const void *value,
+                                   int uniformType, int count) {
+  if (!value || uniformType < SHADER_UNIFORM_FLOAT ||
+      uniformType > SHADER_UNIFORM_VEC4) {
+    return;
+  }
+  int width = uniformType + 1;
+  zr_register *r = zr_uniform(shader, locIndex, width);
+  if (!r || count > r->count) {
+    return;
+  }
+  for (int i = 0; i < count; i++) {
+    for (int j = 0; j < width; j++) {
+      r[i].value[j] = ((const float *)value)[i * width + j];
+    }
+  }
+}
+
+static inline void SetShaderValue(Shader shader, int locIndex, const void *value,
+                                  int uniformType) {
+  SetShaderValueV(shader, locIndex, value, uniformType, 1);
+}
+
+static inline void SetShaderValueMatrix(Shader shader, int locIndex, Matrix mat) {
+  zr_register *r = zr_uniform(shader, locIndex, ZR_MATRIX);
+  if (r) {
+    float rows[16] = {mat.m0, mat.m4,  mat.m8,  mat.m12, mat.m1,  mat.m5,
+                      mat.m9, mat.m13, mat.m2,  mat.m6,  mat.m10, mat.m14,
+                      mat.m3, mat.m7,  mat.m11, mat.m15};
+    for (int i = 0; i < 16; i++) {
+      r->value[i] = rows[i];
+    }
+  }
+}
+
+static inline void SetShaderValueTexture(Shader shader, int locIndex,
+                                         Texture2D texture) {
+  zr_register *r = zr_uniform(shader, locIndex, ZR_SAMPLER);
+  if (r && zr_find(texture.id)) {
+    r->texture = texture.id;
+  }
+}

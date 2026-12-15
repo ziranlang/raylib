@@ -181,6 +181,10 @@ static inline Color zr_sample_texture(zr_surface *tex, float s, float t, float l
 }
 
 static int zr_eye;
+typedef struct zr_program zr_program;
+static zr_program *zr_current_program;
+static inline Color zr_shade(zr_program *g, zr_surface *tex, float u, float v,
+                             float lod, Color tint);
 
 static inline void zr_fragment(Image im, int x, int y, float z, Color c) {
   if (x < 0 || y < 0 || x >= im.width || y >= im.height || !im.data) {
@@ -230,7 +234,13 @@ static inline void zr_line(Image im, zr_vertex a, zr_vertex b) {
     float t = (i + 0.5f - first) / (last - first);
     int x = horizontal ? i : floor(a.p.x + dx * t - 0.00001f),
         y = horizontal ? floor(a.p.y + dy * t + 0.00001f) : i;
-    zr_fragment(im, x, y, a.z + t * (b.z - a.z), ColorLerp(a.tint, b.tint, t));
+    Color col = ColorLerp(a.tint, b.tint, t);
+    if (zr_current_program) {
+      col = zr_shade(zr_current_program, zr_find(zr_texture_id),
+                     a.uv.x + t * (b.uv.x - a.uv.x), a.uv.y + t * (b.uv.y - a.uv.y), 0,
+                     col);
+    }
+    zr_fragment(im, x, y, a.z + t * (b.z - a.z), col);
   }
 }
 
@@ -292,10 +302,11 @@ static inline void zr_triangle(Image im, zr_vertex a, zr_vertex b, zr_vertex c) 
         col.b = round(u * a.tint.b + v * b.tint.b + w * c.tint.b);
         col.a = round(u * a.tint.a + v * b.tint.a + w * c.tint.a);
       }
-      if (tex) {
+      if (tex || zr_current_program) {
         float s = u * a.uv.x + v * b.uv.x + w * c.uv.x,
               q = u * a.uv.y + v * b.uv.y + w * c.uv.y;
-        col = ColorTint(zr_sample_texture(tex, s, q, lod), col);
+        col = zr_current_program ? zr_shade(zr_current_program, tex, s, q, lod, col)
+                                 : ColorTint(zr_sample_texture(tex, s, q, lod), col);
       }
       zr_fragment(im, x, y, u * a.z + v * b.z + w * c.z, col);
     }
