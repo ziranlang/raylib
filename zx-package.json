@@ -7,6 +7,10 @@
     "raylib": {
       "source": "raylib.c",
       "kind": "library"
+    },
+    "raygui": {
+      "source": "raygui.c",
+      "kind": "library"
     }
   },
   "hosts": {
@@ -25,11 +29,13 @@
       "surface.h",
       "text.h",
       "types.h",
-      "unicode.h"
+      "unicode.h",
+      "raygui.h"
     ]
   },
   "assets": [
     "LICENSE",
-    "RAYLIB-LICENSE"
+    "RAYLIB-LICENSE",
+    "RAYGUI-LICENSE"
   ]
 }

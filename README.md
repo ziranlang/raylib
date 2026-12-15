@@ -1,6 +1,7 @@
 # raylib for Ziran
 
 Portable C99 implementations of a subset of the [raylib 6.2 API](https://github.com/raysan5/raylib/releases/tag/6.2).
+The separate [raygui C99 module](RAYGUI.md) provides immediate-mode controls.
 Include `<raylib.h>` from a Ziran C program or add this directory to a C99
 compiler's include path and link the math library.
 
