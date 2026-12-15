@@ -101,6 +101,12 @@ return `NULL` there. `SetClipboardText()` writes UTF-8 text with an open window.
 Use a user action in a secure browser context and yield to the event loop for
 the asynchronous write. Browser permission rules apply.
 
+`GetClipboardImage()` decodes an X11 `image/png` selection with the same
+PNG decoder as `LoadImageFromMemory`. Each successful call returns a separate
+image. Release it with `UnloadImage`. Unsupported formats, invalid data,
+transfers over 16 MiB or longer than one second, and browsers without a
+synchronous clipboard return an empty image.
+
 After `InitWindow`, use `SetGamepadMappings` to load newline-separated SDL
 controller mappings. The last matching record for a GUID takes effect on the
 next `PollInputEvents`. `CloseWindow` releases the mappings. Linux uses SDL

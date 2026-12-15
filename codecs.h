@@ -233,6 +233,29 @@ static inline Image LoadImageFromMemory(const char *type, const unsigned char *b
   return (Image){0};
 }
 
+#if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+static inline Image GetClipboardImage(void) {
+  zx_value png = zr_window_query("clipboardPNG", 0, 0);
+  if (zxv_equal(png, zx_undefined())) {
+    return (Image){0};
+  }
+  int length = zx_length(png);
+  if (length <= 0) {
+    return (Image){0};
+  }
+  unsigned char *bytes = malloc(length);
+  if (!bytes) {
+    return (Image){0};
+  }
+  for (int i = 0; i < length; i++) {
+    bytes[i] = (unsigned char)zx_number(zx_get(png, i));
+  }
+  Image image = LoadImageFromMemory(".png", bytes, length);
+  free(bytes);
+  return image;
+}
+#endif
+
 static inline Image LoadImage(const char *path) {
   int size;
   unsigned char *bytes = LoadFileData(path, &size);
