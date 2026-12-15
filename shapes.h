@@ -3942,3 +3942,92 @@ static inline void DrawTextCodepoints(Font font, const int *codepoints,
     }
   }
 }
+
+static inline void DrawBillboardPro(Camera camera, Texture2D texture, Rectangle rec,
+                                    Vector3 position, Vector3 up, Vector2 size,
+                                    Vector2 origin, float rotation, Color tint) {
+
+  if (!IsTextureValid(texture)) {
+    return;
+  }
+  Matrix matView = zr_MatrixLookAt(camera.position, camera.target, camera.up);
+  Vector3 right = {matView.m0, matView.m4, matView.m8};
+  right = zr_Vector3Scale(right, size.x);
+  up = zr_Vector3Scale(up, size.y);
+
+  if (size.x < 0.0f) {
+    rec.x -= size.x;
+    rec.width *= -1.0;
+    right = zr_Vector3Negate(right);
+    origin.x *= -1.0f;
+  }
+  if (size.y < 0.0f) {
+    rec.y -= size.y;
+    rec.height *= -1.0;
+    up = zr_Vector3Negate(up);
+    origin.y *= -1.0f;
+  }
+
+  Vector3 forward;
+  if (rotation != 0.0) {
+    forward = zr_Vector3CrossProduct(right, up);
+  }
+
+  Vector3 origin3D =
+      zr_Vector3Add(zr_Vector3Scale(zr_Vector3Normalize(right), origin.x),
+                    zr_Vector3Scale(zr_Vector3Normalize(up), origin.y));
+
+  Vector3 points[4];
+  points[0] = (Vector3){0};
+  points[1] = right;
+  points[2] = zr_Vector3Add(up, right);
+  points[3] = up;
+
+  for (int i = 0; i < 4; i++) {
+    points[i] = zr_Vector3Subtract(points[i], origin3D);
+    if (rotation != 0.0) {
+      points[i] = zr_Vector3RotateByAxisAngle(points[i], forward, rotation * DEG2RAD);
+    }
+    points[i] = zr_Vector3Add(points[i], position);
+  }
+
+  Vector2 texcoords[4];
+  texcoords[0] =
+      (Vector2){rec.x / texture.width, (rec.y + rec.height) / texture.height};
+  texcoords[1] = (Vector2){(rec.x + rec.width) / texture.width,
+                           (rec.y + rec.height) / texture.height};
+  texcoords[2] = (Vector2){(rec.x + rec.width) / texture.width, rec.y / texture.height};
+  texcoords[3] = (Vector2){rec.x / texture.width, rec.y / texture.height};
+
+  rlSetTexture(texture.id);
+  rlBegin(RL_QUADS);
+
+  rlColor4ub(tint.r, tint.g, tint.b, tint.a);
+  for (int i = 0; i < 4; i++) {
+    rlTexCoord2f(texcoords[i].x, texcoords[i].y);
+    rlVertex3f(points[i].x, points[i].y, points[i].z);
+  }
+
+  rlEnd();
+  rlSetTexture(0);
+}
+
+static inline void DrawBillboardRec(Camera camera, Texture2D texture, Rectangle rec,
+                                    Vector3 position, Vector2 size, Color tint) {
+
+  Vector3 up = {0.0f, 1.0f, 0.0f};
+
+  DrawBillboardPro(camera, texture, rec, position, up, size,
+                   (Vector2){size.x * 0.5f, size.y * 0.5f}, 0.0f, tint);
+}
+
+static inline void DrawBillboard(Camera camera, Texture2D texture, Vector3 position,
+                                 float scale, Color tint) {
+  if (!IsTextureValid(texture)) {
+    return;
+  }
+  Rectangle rec = {0.0f, 0.0f, (float)texture.width, (float)texture.height};
+
+  DrawBillboardRec(camera, texture, rec, position,
+                   (Vector2){scale * fabs(rec.width / rec.height), scale}, tint);
+}

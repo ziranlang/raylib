@@ -1,15 +1,36 @@
 /* These functions share the calling C program's stdio namespace. */
+#ifndef ZIRAN_STDIO_H
+#include <sys/stat.h>
+#endif
+
 static inline bool FileExists(const char *path) {
+#ifndef ZIRAN_STDIO_H
+  struct stat info;
+  return path && stat(path, &info) == 0;
+#else
   FILE *file = path ? fopen(path, "rb") : NULL;
   if (!file) {
     return false;
   }
   fclose(file);
   return true;
+#endif
 }
 
 static inline bool IsPathFile(const char *path) {
+#ifdef ZIRAN_STDIO_H
   return FileExists(path);
+#else
+  struct stat info;
+  if (!path || stat(path, &info) != 0) {
+    return false;
+  }
+#ifdef _WIN32
+  return (info.st_mode & _S_IFMT) == _S_IFREG;
+#else
+  return S_ISREG(info.st_mode);
+#endif
+#endif
 }
 
 static inline bool IsPathDirectory(const char *path) {

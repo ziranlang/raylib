@@ -99,3 +99,60 @@ static inline Image GenImageWhiteNoise(int width, int height, float factor) {
   }
   return image;
 }
+
+static inline Image GenImageCellular(int width, int height, int tileSize) {
+  int bytes = GetPixelDataSize(width, height, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+  if (!bytes || tileSize < 1) {
+    return (Image){0};
+  }
+  Color *pixels = malloc(bytes);
+  if (!pixels) {
+    return (Image){0};
+  }
+  int seedsPerRow = width / tileSize;
+  int seedsPerCol = height / tileSize;
+  int seedCount = seedsPerRow * seedsPerCol;
+  Vector2 *seeds = calloc(seedCount, sizeof(Vector2));
+  if (seedCount && !seeds) {
+    free(pixels);
+    return (Image){0};
+  }
+  for (int i = 0; i < seedCount; i++) {
+    int y = (i / seedsPerRow) * tileSize + GetRandomValue(0, tileSize - 1);
+    int x = (i % seedsPerRow) * tileSize + GetRandomValue(0, tileSize - 1);
+    seeds[i] = (Vector2){(float)x, (float)y};
+  }
+  for (int y = 0; y < height; y++) {
+    int tileY = y / tileSize;
+    for (int x = 0; x < width; x++) {
+      int tileX = x / tileSize;
+      float minDistance = 65536.0f;
+      for (int i = -1; i < 2; i++) {
+        if ((tileX + i < 0) || (tileX + i >= seedsPerRow)) {
+          continue;
+        }
+        for (int j = -1; j < 2; j++) {
+          if ((tileY + j < 0) || (tileY + j >= seedsPerCol)) {
+            continue;
+          }
+          Vector2 neighborSeed = seeds[(tileY + j) * seedsPerRow + tileX + i];
+          float dist = (float)hypot(x - (int)neighborSeed.x, y - (int)neighborSeed.y);
+          minDistance = (float)fmin(minDistance, dist);
+        }
+      }
+      int intensity = (int)(minDistance * 256.0f / tileSize);
+      if (intensity > 255) {
+        intensity = 255;
+      }
+      unsigned char intensityUC = (unsigned char)intensity;
+      pixels[y * width + x] = (Color){intensityUC, intensityUC, intensityUC, 255};
+    }
+  }
+  free(seeds);
+  Image image = {.data = pixels,
+                 .width = width,
+                 .height = height,
+                 .mipmaps = 1,
+                 .format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+  return image;
+}

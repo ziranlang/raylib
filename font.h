@@ -103,8 +103,8 @@ static inline void zr_close_default_font(void) {
   zr_default_font = (Font){0};
 }
 
-static inline Font GetFontDefault(void) {
-  if (!IsWindowReady() || zr_default_font.glyphs) {
+static inline Font zr_load_default_font(void) {
+  if (zr_default_font.glyphs) {
     return zr_default_font;
   }
   Image atlas = GenImageColor(128, 128, WHITE);
@@ -143,6 +143,13 @@ static inline Font GetFontDefault(void) {
   return font;
 }
 
+static inline Font GetFontDefault(void) {
+  if (!IsWindowReady() && !zr_default_font.glyphs) {
+    return (Font){0};
+  }
+  return zr_load_default_font();
+}
+
 static inline void UnloadFont(Font font) {
   if (font.texture.id != zr_default_font.texture.id) {
     zr_free_font(font);
@@ -169,4 +176,168 @@ static inline void DrawText(const char *text, int x, int y, int fontSize, Color 
     fontSize = 10;
   }
   DrawTextEx(font, text, (Vector2){x, y}, fontSize, fontSize / 10, tint);
+}
+
+static inline Image ImageTextEx(Font font, const char *text, float fontSize,
+                                float spacing, Color tint) {
+  Image imText = {0};
+  if (!text || !IsFontValid(font) || fontSize <= 0) {
+    return imText;
+  }
+  int textLength = (int)strlen(text);
+  int textOffsetX = 0;
+  int textOffsetY = 0;
+  Vector2 imSize = MeasureTextEx(font, text, (float)font.baseSize, spacing);
+  Vector2 textSize = MeasureTextEx(font, text, fontSize, spacing);
+  imText = GenImageColor((int)imSize.x, (int)imSize.y, BLANK);
+  for (int i = 0; i < textLength;) {
+    int codepointByteCount = 0;
+    int codepoint = GetCodepointNext(&text[i], &codepointByteCount);
+    int index = GetGlyphIndex(font, codepoint);
+    if (codepoint == '\n') {
+      textOffsetY += (font.baseSize + font.baseSize / 2);
+      textOffsetX = 0;
+    } else {
+      if ((codepoint != ' ') && (codepoint != '\t')) {
+        Rectangle rec = {(float)(textOffsetX + font.glyphs[index].offsetX),
+                         (float)(textOffsetY + font.glyphs[index].offsetY),
+                         font.recs[index].width, font.recs[index].height};
+        ImageDrawImagePro(&imText, font.glyphs[index].image,
+                          (Rectangle){0, 0, (float)font.glyphs[index].image.width,
+                                      (float)font.glyphs[index].image.height},
+                          rec, (Vector2){0}, 0.0f, tint);
+      }
+      if (font.glyphs[index].advanceX == 0) {
+        textOffsetX += (int)(font.recs[index].width + spacing);
+      } else {
+        textOffsetX += font.glyphs[index].advanceX + (int)spacing;
+      }
+    }
+    i += codepointByteCount;
+  }
+  if (imSize.y > 0 && textSize.y != imSize.y) {
+    float scaleFactor = textSize.y / imSize.y;
+    if (font.texture.id == GetFontDefault().texture.id) {
+      ImageResizeNN(&imText, (int)(imSize.x * scaleFactor),
+                    (int)(imSize.y * scaleFactor));
+    } else {
+      ImageResize(&imText, (int)(imSize.x * scaleFactor),
+                  (int)(imSize.y * scaleFactor));
+    }
+  }
+  return imText;
+}
+
+static inline Image ImageText(const char *text, int fontSize, Color color) {
+  Image imText = {0};
+  int defaultFontSize = 10;
+  if (fontSize < defaultFontSize) {
+    fontSize = defaultFontSize;
+  }
+  int spacing = fontSize / defaultFontSize;
+  imText = ImageTextEx(GetFontDefault(), text, (float)fontSize, (float)spacing, color);
+  return imText;
+}
+
+static inline void ImageDrawTextEx(Image *dst, Font font, const char *text,
+                                   Vector2 position, float fontSize, float spacing,
+                                   Color tint) {
+  Image imText = ImageTextEx(font, text, fontSize, spacing, tint);
+  Rectangle srcRec = {0.0f, 0.0f, (float)imText.width, (float)imText.height};
+  Rectangle dstRec = {position.x, position.y, (float)imText.width,
+                      (float)imText.height};
+  ImageDrawImagePro(dst, imText, srcRec, dstRec, (Vector2){0}, 0.0f, WHITE);
+  UnloadImage(imText);
+}
+
+static inline void ImageDrawText(Image *dst, const char *text, int posX, int posY,
+                                 int fontSize, Color color) {
+  zr_load_default_font();
+  Vector2 position = {(float)posX, (float)posY};
+  ImageDrawTextEx(dst, GetFontDefault(), text, position, (float)fontSize, 1.0f, color);
+}
+
+/* The border sets the column and line spacing of a bitmap font. */
+static inline Font LoadFontFromImage(Image image, Color key, int firstChar) {
+  Font font = {0};
+  if (!IsImageValid(image)) {
+    return font;
+  }
+  Color *pixels = LoadImageColors(image);
+  if (!pixels) {
+    return font;
+  }
+  int w = image.width, h = image.height, first = 0;
+  while (first < w * h && ColorIsEqual(pixels[first], key)) {
+    first++;
+  }
+  int gap = first % w, top = first / w;
+  if (!gap || !top || top >= h) {
+    UnloadImageColors(pixels);
+    return font;
+  }
+  int height = 0;
+  while (top + height < h && !ColorIsEqual(pixels[first + height * w], key)) {
+    height++;
+  }
+  Rectangle bounds[256];
+  int n = 0;
+  for (int y = top; y <= h - height; y += top + height) {
+    int x = gap;
+    while (x < w && !ColorIsEqual(pixels[y * w + x], key)) {
+      if (n == 256) {
+        UnloadImageColors(pixels);
+        return (Font){0};
+      }
+      int start = x;
+      while (x < w && !ColorIsEqual(pixels[y * w + x], key)) {
+        x++;
+      }
+      bounds[n++] = (Rectangle){start, y, x - start, height};
+      x += gap;
+    }
+  }
+  for (int i = 0; i < w * h; i++) {
+    if (ColorIsEqual(pixels[i], key)) {
+      pixels[i] = BLANK;
+    }
+  }
+  Image atlas = {pixels, w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+  font.baseSize = height;
+  font.glyphCount = n;
+  font.glyphs = calloc(n, sizeof(GlyphInfo));
+  font.recs = calloc(n, sizeof(Rectangle));
+  font.texture = LoadTextureFromImage(atlas);
+  if (!font.glyphs || !font.recs || !font.texture.id) {
+    zr_free_font(font);
+    UnloadImage(atlas);
+    return (Font){0};
+  }
+  for (int i = 0; i < n; i++) {
+    font.recs[i] = bounds[i];
+    font.glyphs[i].value = firstChar + i;
+    font.glyphs[i].image = ImageFromImage(atlas, bounds[i]);
+    if (!font.glyphs[i].image.data) {
+      zr_free_font(font);
+      UnloadImage(atlas);
+      return (Font){0};
+    }
+  }
+  UnloadImage(atlas);
+  return font;
+}
+
+static inline Font LoadFont(const char *path) {
+  Image image = LoadImage(path);
+  Font font = LoadFontFromImage(image, MAGENTA, 32);
+  UnloadImage(image);
+  return font;
+}
+
+static inline void DrawFPS(int posX, int posY) {
+  int fps = GetFPS();
+  DrawText(TextFormat("%2i FPS", fps), posX, posY, 20,
+           fps < 15   ? RED
+           : fps < 30 ? ORANGE
+                      : LIME);
 }

@@ -95,7 +95,8 @@ typedef struct CoreData {
     double draw;
     double frame;
     double target;
-    unsigned long long base;
+    double base, total, lastSample, samples[30];
+    int count, nextSample;
     unsigned int frameCounter;
   } Time;
 } CoreData;

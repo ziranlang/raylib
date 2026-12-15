@@ -3,7 +3,8 @@
 Portable C99 implementations of a subset of the [raylib 6.2 API](https://github.com/raysan5/raylib/releases/tag/6.2).
 The separate [raygui C99 module](RAYGUI.md) provides immediate-mode controls.
 Include `<raylib.h>` from a Ziran C program or add this directory to a C99
-compiler's include path and link the math library.
+compiler's include path and link the math library. Keep the `raster` and `zip`
+modules alongside `raylib` at the revisions declared in `zx-package.json`.
 
 ```c
 #include <raylib.h>
@@ -20,9 +21,11 @@ int main(void) {
 ```
 
 The C99 header supports CPU images, texture readback, 2D and 3D primitives,
-camera transforms, collision queries, UTF-8, caller-supplied font atlases,
+camera movement, stereo projections, collision queries, UTF-8, bitmap fonts,
 file callbacks, checksums, seeded random sequences, RIFF/WAVE files and
-recorded input. Mesh generation covers polygons, planes and cubes. Use
+recorded input. Mesh generation covers polygons, planes, cubes and heightmaps.
+Use `GenMeshTangents` to derive tangent space and `ExportMesh` to save OBJ
+geometry with normals and texture coordinates. Use
 `GetMeshBoundingBox` and `GetRayCollisionMesh` with CPU vertex data, then
 free generated geometry with `UnloadMesh`. Source adapted from
 raylib is marked and distributed under `RAYLIB-LICENSE`.
@@ -37,8 +40,15 @@ for drawing, transformations and texture readback. `ImageResize` uses bilinear
 interpolation. Free owned images, textures and render textures with their
 matching unload functions. C stdio uses the ZX image's file namespace.
 
+`LoadImage` and `LoadImageFromMemory` read non-interlaced 8-bit PNG images.
+`ExportImageToMemory` writes PNG and `ExportImage` also writes BMP, TGA and raw
+pixels. `LoadFont` reads PNG sprite sheets with magenta separators. Use
+`LoadFontFromImage` for custom separators and starting codepoints.
+`CompressData` and `DecompressData` handle raw DEFLATE streams.
+
 Use `LoadWaveFromMemory` with `.wav` for little-endian 8-bit or 16-bit PCM
-and 32-bit IEEE float. `ExportWave` writes WAV or raw samples. Release the
+and 32-bit IEEE float. `WaveFormat` converts mono and stereo PCM with linear
+resampling. `ExportWave` writes WAV or raw samples. Release the
 result of `LoadWave` with `UnloadWave`. Automation lists use text `c` and `e`
 records. Set a list and base frame before recording. `EndDrawing` records
 input and advances the frame. Stop recording before replaying events.

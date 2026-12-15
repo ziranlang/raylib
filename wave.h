@@ -111,3 +111,65 @@ static inline bool ExportWave(Wave wave, const char *path) {
   free(bytes);
   return saved;
 }
+
+/* Convert interleaved PCM. Resampling linearly interpolates adjacent frames. */
+static inline void WaveFormat(Wave *wave, int sampleRate, int sampleSize,
+                              int channels) {
+  if (!wave || !IsWaveValid(*wave) || sampleRate <= 0 || channels < 1 || channels > 2 ||
+      wave->channels > 2 ||
+      (wave->sampleSize != 8 && wave->sampleSize != 16 && wave->sampleSize != 32) ||
+      (sampleSize != 8 && sampleSize != 16 && sampleSize != 32) ||
+      wave->frameCount > 2147483647u / 4 / wave->channels) {
+    return;
+  }
+  if (wave->sampleRate == (unsigned)sampleRate &&
+      wave->sampleSize == (unsigned)sampleSize &&
+      wave->channels == (unsigned)channels) {
+    return;
+  }
+  double length = ceil((double)wave->frameCount * sampleRate / wave->sampleRate);
+  int frameSize = channels * (sampleSize / 8);
+  if (length < 1 || length > 2147483647 / frameSize) {
+    return;
+  }
+  int frames = (int)length;
+  float *input = LoadWaveSamples(*wave);
+  if (!input) {
+    return;
+  }
+  void *output = malloc(frames * frameSize);
+  if (!output) {
+    UnloadWaveSamples(input);
+    return;
+  }
+  for (int i = 0; i < frames; i++) {
+    double t = (double)i * wave->sampleRate / sampleRate;
+    int a = (int)t, b = a + 1 < (int)wave->frameCount ? a + 1 : a;
+    float frac = t - a;
+    for (int j = 0; j < channels; j++) {
+      int index = i * channels + j;
+      float sample = 0;
+      for (int k = 0; k < (int)wave->channels; k++) {
+        if (wave->channels == 2 && channels == 2 && j != k) {
+          continue;
+        }
+        float x = input[a * wave->channels + k], y = input[b * wave->channels + k];
+        sample += x + (y - x) * frac;
+      }
+      if (channels == 1 && wave->channels == 2) {
+        sample *= 0.5f;
+      }
+      if (sampleSize == 8) {
+        ((unsigned char *)output)[index] =
+            (unsigned char)zr_clamp(sample * 128 + 128, 0, 255);
+      } else if (sampleSize == 16) {
+        ((short *)output)[index] = (short)zr_clamp(sample * 32768, -32768, 32767);
+      } else {
+        ((float *)output)[index] = sample;
+      }
+    }
+  }
+  UnloadWaveSamples(input);
+  free(wave->data);
+  *wave = (Wave){frames, sampleRate, sampleSize, channels, output};
+}

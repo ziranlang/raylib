@@ -105,12 +105,24 @@ static inline Color *LoadImageColors(Image im) {
 
 static inline Image ImageCopy(Image im) {
   int n = GetPixelDataSize(im.width, im.height, im.format);
+  int w = im.width, h = im.height;
+  for (int i = 1; i < im.mipmaps; i++) {
+    if (w <= 1 && h <= 1) {
+      return (Image){0};
+    }
+    w = w > 1 ? w / 2 : 1;
+    h = h > 1 ? h / 2 : 1;
+    int size = GetPixelDataSize(w, h, im.format);
+    if (!size || size > 2147483647 - n) {
+      return (Image){0};
+    }
+    n += size;
+  }
   void *p = n && im.data ? malloc(n) : NULL;
   if (p) {
     memcpy(p, im.data, n);
   }
   im.data = p;
-  im.mipmaps = 1;
   return im;
 }
 

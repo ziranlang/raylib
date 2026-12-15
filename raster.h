@@ -74,6 +74,112 @@ static inline void rlSetTexture(unsigned int id) {
   zr_texture_id = id;
 }
 
+static int zr_blend_mode;
+
+static inline void BeginBlendMode(int mode) {
+  if (mode >= BLEND_ALPHA && mode <= BLEND_ALPHA_PREMULTIPLY) {
+    zr_blend_mode = mode;
+  }
+}
+
+static inline void EndBlendMode(void) {
+  zr_blend_mode = BLEND_ALPHA;
+}
+
+static inline unsigned char zr_composite(int source, int destination, int alpha) {
+  int value;
+  switch (zr_blend_mode) {
+  case BLEND_ADDITIVE:
+    value = (source * alpha + 127) / 255 + destination;
+    break;
+  case BLEND_MULTIPLIED:
+    value = (source * destination + destination * (255 - alpha) + 127) / 255;
+    break;
+  case BLEND_ADD_COLORS:
+    value = source + destination;
+    break;
+  case BLEND_SUBTRACT_COLORS:
+    value = source - destination;
+    break;
+  case BLEND_ALPHA_PREMULTIPLY:
+    value = source + (destination * (255 - alpha) + 127) / 255;
+    break;
+  default:
+    value = (source * alpha + destination * (255 - alpha) + 127) / 255;
+    break;
+  }
+  return value > 255 ? 255 : value < 0 ? 0 : value;
+}
+
+static inline int zr_wrap(int i, int n, int wrap) {
+  if (wrap == TEXTURE_WRAP_MIRROR_CLAMP && i < 0) {
+    i = -i - 1;
+  }
+  if (wrap == TEXTURE_WRAP_CLAMP || wrap == TEXTURE_WRAP_MIRROR_CLAMP) {
+    return i < 0 ? 0 : i >= n ? n - 1 : i;
+  }
+  int cycle = wrap == TEXTURE_WRAP_REPEAT ? n : 2 * n;
+  i %= cycle;
+  if (i < 0) {
+    i += cycle;
+  }
+  return i < n ? i : cycle - i - 1;
+}
+
+static inline Color zr_texel(zr_surface *tex, Image im, int x, int y) {
+  x = zr_wrap(x, im.width, tex->wrap);
+  y = zr_wrap(y, im.height, tex->wrap);
+  return GetImageColor(im, x, tex->target ? im.height - 1 - y : y);
+}
+
+/* Texture samples are rounded to the nearest normalized byte. ColorLerp
+ * intentionally truncates, so it cannot be used for the filtering steps. */
+static inline Color zr_filter_lerp(Color a, Color b, float amount) {
+  return (Color){a.r + (b.r - a.r) * amount + 0.5f, a.g + (b.g - a.g) * amount + 0.5f,
+                 a.b + (b.b - a.b) * amount + 0.5f, a.a + (b.a - a.a) * amount + 0.5f};
+}
+
+static inline Color zr_sample_level(zr_surface *tex, Image im, float s, float t) {
+  float u = s * im.width, v = t * im.height;
+  if (tex->filter == TEXTURE_FILTER_POINT) {
+    return zr_texel(tex, im, floor(u), floor(v));
+  }
+  u -= 0.5f;
+  v -= 0.5f;
+  int x = floor(u), y = floor(v);
+  Color top =
+      zr_filter_lerp(zr_texel(tex, im, x, y), zr_texel(tex, im, x + 1, y), u - x);
+  Color bottom = zr_filter_lerp(zr_texel(tex, im, x, y + 1),
+                                zr_texel(tex, im, x + 1, y + 1), u - x);
+  return zr_filter_lerp(top, bottom, v - y);
+}
+
+static inline Image zr_next_level(Image im) {
+  im.data = (unsigned char *)im.data + GetPixelDataSize(im.width, im.height, im.format);
+  im.width = im.width > 1 ? im.width / 2 : 1;
+  im.height = im.height > 1 ? im.height / 2 : 1;
+  im.mipmaps--;
+  return im;
+}
+
+static inline Color zr_sample_texture(zr_surface *tex, float s, float t, float lod) {
+  Image im = tex->pixels;
+  bool linear = tex->filter == TEXTURE_FILTER_TRILINEAR;
+  if (!linear) {
+    lod = floor(lod + 0.5f);
+  }
+  while (im.mipmaps > 1 && lod >= 1) {
+    im = zr_next_level(im);
+    lod--;
+  }
+  Color a = zr_sample_level(tex, im, s, t);
+  if (!linear || im.mipmaps == 1 || lod <= 0) {
+    return a;
+  }
+  Color b = zr_sample_level(tex, zr_next_level(im), s, t);
+  return zr_filter_lerp(a, b, lod);
+}
+
 static inline void zr_fragment(Image im, int x, int y, float z, Color c) {
   if (x < 0 || y < 0 || x >= im.width || y >= im.height || !im.data) {
     return;
@@ -88,15 +194,12 @@ static inline void zr_fragment(Image im, int x, int y, float z, Color c) {
     }
     zr_active->depth[index] = z;
   }
-  if (c.a != 255) {
-    /* The default render blend applies SRC_ALPHA and ONE_MINUS_SRC_ALPHA
-       to all four channels, including the destination alpha channel. */
+  if (c.a != 255 || zr_blend_mode != BLEND_ALPHA) {
     Color dst = GetImageColor(im, x, y);
-    int alpha = c.a, rest = 255 - alpha;
-    c.r = (c.r * alpha + dst.r * rest + 127) / 255;
-    c.g = (c.g * alpha + dst.g * rest + 127) / 255;
-    c.b = (c.b * alpha + dst.b * rest + 127) / 255;
-    c.a = (alpha * alpha + dst.a * rest + 127) / 255;
+    c.r = zr_composite(c.r, dst.r, c.a);
+    c.g = zr_composite(c.g, dst.g, c.a);
+    c.b = zr_composite(c.b, dst.b, c.a);
+    c.a = zr_composite(c.a, dst.a, c.a);
   }
   if (im.format == 7) {
     ((Color *)im.data)[index] = c;
@@ -148,6 +251,21 @@ static inline void zr_triangle(Image im, zr_vertex a, zr_vertex b, zr_vertex c) 
   int y0 = fmax(0, floor(fmin(a.p.y, fmin(b.p.y, c.p.y)))),
       y1 = fmin(im.height, ceil(fmax(a.p.y, fmax(b.p.y, c.p.y))));
   zr_surface *tex = zr_find(zr_texture_id);
+  float lod = 0;
+  if (tex && tex->pixels.mipmaps > 1) {
+    float su = (b.uv.x - a.uv.x) * tex->pixels.width,
+          sv = (c.uv.x - a.uv.x) * tex->pixels.width;
+    float tu = (b.uv.y - a.uv.y) * tex->pixels.height,
+          tv = (c.uv.y - a.uv.y) * tex->pixels.height;
+    float bx = b.p.x - a.p.x, by = b.p.y - a.p.y, cx = c.p.x - a.p.x,
+          cy = c.p.y - a.p.y;
+    float rho = fmax(hypot(su * cy - sv * by, tu * cy - tv * by),
+                     hypot(sv * bx - su * cx, tv * bx - tu * cx)) /
+                area;
+    if (rho > 1) {
+      lod = log(rho) / log(2.0);
+    }
+  }
   bool solid = ColorIsEqual(a.tint, b.tint) && ColorIsEqual(a.tint, c.tint);
   for (int y = y0; y < y1; y++) {
     for (int x = x0; x < x1; x++) {
@@ -169,13 +287,9 @@ static inline void zr_triangle(Image im, zr_vertex a, zr_vertex b, zr_vertex c) 
         col.a = round(u * a.tint.a + v * b.tint.a + w * c.tint.a);
       }
       if (tex) {
-        Image t = tex->pixels;
         float s = u * a.uv.x + v * b.uv.x + w * c.uv.x,
               q = u * a.uv.y + v * b.uv.y + w * c.uv.y;
-        int tx = zr_clamp(floor(s * t.width), 0, t.width - 1),
-            ty = zr_clamp(floor(q * t.height), 0, t.height - 1);
-        col =
-            ColorTint(GetImageColor(t, tx, tex->target ? t.height - 1 - ty : ty), col);
+        col = ColorTint(zr_sample_texture(tex, s, q, lod), col);
       }
       zr_fragment(im, x, y, u * a.z + v * b.z + w * c.z, col);
     }

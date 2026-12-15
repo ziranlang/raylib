@@ -115,3 +115,126 @@ static inline void ImageAlphaMask(Image *image, Image alphaMask) {
   }
   UnloadImage(mask);
 }
+
+/* Floyd-Steinberg error diffusion for the packed 16-bit raylib formats. */
+static inline void zr_diffuse(unsigned char *channel, int error, int weight) {
+  int v = *channel + error * weight / 16;
+  *channel = v > 255 ? 255 : v;
+}
+
+static inline void ImageDither(Image *image, int rBpp, int gBpp, int bBpp, int aBpp) {
+  if (!image || !IsImageValid(*image)) {
+    return;
+  }
+  int bits[4] = {rBpp, gBpp, bBpp, aBpp};
+  for (int i = 0; i < 4; i++) {
+    if (bits[i] < 0 || bits[i] > 8) {
+      return;
+    }
+  }
+  if (rBpp + gBpp + bBpp + aBpp > 16) {
+    return;
+  }
+  int format = 0;
+  if (rBpp == 5 && gBpp == 6 && bBpp == 5 && !aBpp) {
+    format = PIXELFORMAT_UNCOMPRESSED_R5G6B5;
+  }
+  if (rBpp == 5 && gBpp == 5 && bBpp == 5 && aBpp == 1) {
+    format = PIXELFORMAT_UNCOMPRESSED_R5G5B5A1;
+  }
+  if (rBpp == 4 && gBpp == 4 && bBpp == 4 && aBpp == 4) {
+    format = PIXELFORMAT_UNCOMPRESSED_R4G4B4A4;
+  }
+  int width = image->width, height = image->height;
+  Color *pixels = LoadImageColors(*image);
+  if (!pixels) {
+    return;
+  }
+  unsigned short *out = malloc(width * height * sizeof(unsigned short));
+  if (!out) {
+    UnloadImageColors(pixels);
+    return;
+  }
+  for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+      int i = y * width + x;
+      unsigned int packed = 0;
+      for (int channel = 0; channel < 4; channel++) {
+        unsigned char *p = (unsigned char *)(pixels + i) + channel;
+        int shift = 8 - bits[channel], q = *p >> shift;
+        packed = (packed << bits[channel]) | q;
+        if (channel == 3) {
+          break;
+        }
+        int error = *p - (q << shift);
+        if (x + 1 < width) {
+          zr_diffuse(p + 4, error, 7);
+        }
+        if (y + 1 < height) {
+          if (x) {
+            zr_diffuse(p + 4 * (width - 1), error, 3);
+          }
+          zr_diffuse(p + 4 * width, error, 5);
+          if (x + 1 < width) {
+            zr_diffuse(p + 4 * (width + 1), error, 1);
+          }
+        }
+      }
+      out[i] = packed;
+    }
+  }
+  UnloadImageColors(pixels);
+  free(image->data);
+  image->data = out;
+  image->format = format;
+  image->mipmaps = 1;
+}
+
+static inline void ImageMipmaps(Image *image) {
+  if (!image || !IsImageValid(*image) || image->format > 7) {
+    return;
+  }
+  int w = image->width, h = image->height, levels = 1;
+  int base = GetPixelDataSize(w, h, image->format), size = base;
+  if (!size) {
+    return;
+  }
+  while (w > 1 || h > 1) {
+    w = w > 1 ? w / 2 : 1;
+    h = h > 1 ? h / 2 : 1;
+    int bytes = GetPixelDataSize(w, h, image->format);
+    if (bytes > 2147483647 - size) {
+      return;
+    }
+    size += bytes;
+    levels++;
+  }
+  if (image->mipmaps >= levels) {
+    return;
+  }
+  unsigned char *buffer = malloc(size);
+  if (!buffer) {
+    return;
+  }
+  memcpy(buffer, image->data, base);
+  Image level = ImageCopy(*image);
+  int at = base;
+  for (int i = 1; i < levels; i++) {
+    w = level.width > 1 ? level.width / 2 : 1;
+    h = level.height > 1 ? level.height / 2 : 1;
+    ImageResize(&level, w, h);
+    if (!level.data || level.width != w || level.height != h ||
+        level.format != image->format) {
+      UnloadImage(level);
+      free(buffer);
+      return;
+    }
+    int bytes = GetPixelDataSize(w, h, image->format);
+    memcpy(buffer + at, level.data, bytes);
+    at += bytes;
+  }
+  UnloadImage(level);
+  free(image->data);
+  image->data = buffer;
+  image->mipmaps = levels;
+}

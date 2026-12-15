@@ -4,6 +4,7 @@ typedef struct zr_surface {
   unsigned int id;
   Image pixels;
   bool target;
+  int filter, wrap;
   float *depth;
   struct zr_surface *next;
 } zr_surface;
@@ -86,6 +87,32 @@ static inline Texture2D zr_texture(Image im, bool target) {
 
 static inline Texture2D LoadTextureFromImage(Image im) {
   return zr_texture(ImageCopy(im), false);
+}
+
+static inline void SetTextureFilter(Texture2D texture, int filter) {
+  zr_surface *s = zr_find(texture.id);
+  if (s && filter >= TEXTURE_FILTER_POINT && filter <= TEXTURE_FILTER_TRILINEAR) {
+    s->filter = filter;
+  }
+}
+
+static inline void SetTextureWrap(Texture2D texture, int wrap) {
+  zr_surface *s = zr_find(texture.id);
+  if (s && wrap >= TEXTURE_WRAP_REPEAT && wrap <= TEXTURE_WRAP_MIRROR_CLAMP) {
+    s->wrap = wrap;
+  }
+}
+
+static inline void GenTextureMipmaps(Texture2D *texture) {
+  if (!texture) {
+    return;
+  }
+  zr_surface *s = zr_find(texture->id);
+  if (!s) {
+    return;
+  }
+  ImageMipmaps(&s->pixels);
+  texture->mipmaps = s->pixels.mipmaps;
 }
 
 static inline bool IsTextureValid(Texture2D t) {
@@ -313,6 +340,7 @@ static inline void InitWindow(int width, int height, const char *title) {
   }
   zr_screen = GenImageColor(width, height, BLACK);
   CORE.Window.ready = IsImageValid(zr_screen);
+  CORE.Time.base = zr_seconds();
   CORE.Window.title = title;
   CORE.Window.shouldClose = false;
   CORE.Input.Mouse.scale = (Vector2){1, 1};
@@ -390,6 +418,9 @@ static inline void PollInputEvents(void) {
 }
 
 static inline void BeginDrawing(void) {
+  CORE.Time.current = GetTime();
+  CORE.Time.update = CORE.Time.current - CORE.Time.previous;
+  CORE.Time.previous = CORE.Time.current;
   zr_camera = false;
   zr_space = false;
   zr_active = NULL;
@@ -397,6 +428,16 @@ static inline void BeginDrawing(void) {
 
 static inline void EndDrawing(void) {
   zr_record_input();
+  CORE.Time.current = GetTime();
+  CORE.Time.draw = CORE.Time.current - CORE.Time.previous;
+  CORE.Time.frame = CORE.Time.update + CORE.Time.draw;
+  if (CORE.Time.frame < CORE.Time.target) {
+    WaitTime(CORE.Time.target - CORE.Time.frame);
+    double finished = GetTime();
+    CORE.Time.frame += finished - CORE.Time.current;
+    CORE.Time.current = finished;
+  }
+  CORE.Time.previous = CORE.Time.current;
   CORE.Time.frameCounter++;
   PollInputEvents();
 }

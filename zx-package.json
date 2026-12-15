@@ -3,6 +3,10 @@
   "name": "ziran/raylib",
   "license": "BSD-3-Clause AND Zlib",
   "description": "C99 raylib geometry, software rendering, images, text, input and data processing for ZX.",
+  "dependencies": {
+    "ziran/raster": "71f21cd424a2714efe66c7ae39a0e44b690c822a",
+    "ziran/zip": "a2bb6da55d123f3cb62ba148e64088cb50854481"
+  },
   "entries": {
     "raylib": {
       "source": "raylib.c",
@@ -17,8 +21,13 @@
     "include": [
       "raylib.h",
       "camera.h",
+      "movement.h",
+      "timing.h",
+      "export.h",
       "mesh.h",
       "colors.h",
+      "compression.h",
+      "codecs.h",
       "convert.h",
       "data.h",
       "wave.h",
