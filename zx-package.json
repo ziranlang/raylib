@@ -2,8 +2,9 @@
   "format": 1,
   "name": "ziran/raylib",
   "license": "BSD-3-Clause AND Zlib AND MIT",
-  "description": "C99 raylib geometry, software rendering, images, text, input and data processing for ZX.",
+  "description": "C99 raylib geometry, software rendering, images, text, input, audio and data processing for ZX.",
   "dependencies": {
+    "ziran/audio": "0522d339fdeb63ea47364ef83ab3de4227d98e27",
     "ziran/raster": "5d7088c6e816dafa9f9a7f42a5a5e04602bbbde0",
     "ziran/zip": "a2bb6da55d123f3cb62ba148e64088cb50854481"
   },
@@ -32,6 +33,9 @@
       "convert.h",
       "data.h",
       "wave.h",
+      "sound.h",
+      "stream.h",
+      "music.h",
       "files.h",
       "atlas.h",
       "font.h",

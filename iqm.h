@@ -4,17 +4,6 @@ static inline unsigned zr_iqm_word(const unsigned char *p) {
   return zr_wave_uint(p, 4);
 }
 
-static inline float zr_iqm_float(const unsigned char *p) {
-  unsigned bits = zr_iqm_word(p), exponent = (bits >> 23) & 255,
-           mantissa = bits & 0x7fffff;
-  if (exponent == 255) {
-    return mantissa ? NAN : ((bits >> 31) ? -INFINITY : INFINITY);
-  }
-  double value = ldexp(exponent ? mantissa + 8388608 : mantissa,
-                       exponent ? (int)exponent - 150 : -149);
-  return (bits >> 31) ? -value : value;
-}
-
 static inline bool zr_iqm_range(unsigned length, unsigned offset, unsigned count,
                                 unsigned stride) {
   return offset <= length && (!stride || count <= (length - offset) / stride);
@@ -117,9 +106,9 @@ static inline ModelAnimation *zr_decode_iqm(const unsigned char *data, unsigned 
         unsigned mask = zr_iqm_word(p + 4);
         float f[10];
         for (int k = 0; k < 10; k++) {
-          f[k] = zr_iqm_float(p + 8 + 4 * k);
+          f[k] = zr_read_float(p + 8 + 4 * k);
           if (mask & (1u << k)) {
-            f[k] += zr_wave_uint(data + cursor, 2) * zr_iqm_float(p + 48 + 4 * k);
+            f[k] += zr_wave_uint(data + cursor, 2) * zr_read_float(p + 48 + 4 * k);
             cursor += 2;
           }
         }

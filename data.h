@@ -600,10 +600,14 @@ static inline void UnloadWave(Wave wave) {
 
 static inline Wave WaveCopy(Wave wave) {
   Wave newWave = {0};
-  newWave.data = malloc(wave.frameCount * wave.channels * wave.sampleSize / 8);
+  if (!IsWaveValid(wave) || wave.sampleSize % 8 ||
+      wave.frameCount > 2147483647u / (wave.sampleSize / 8) / wave.channels) {
+    return newWave;
+  }
+  unsigned int bytes = wave.frameCount * wave.channels * (wave.sampleSize / 8);
+  newWave.data = malloc(bytes);
   if (newWave.data != NULL) {
-    memcpy(newWave.data, wave.data,
-           wave.frameCount * wave.channels * wave.sampleSize / 8);
+    memcpy(newWave.data, wave.data, bytes);
     newWave.frameCount = wave.frameCount;
     newWave.sampleRate = wave.sampleRate;
     newWave.sampleSize = wave.sampleSize;

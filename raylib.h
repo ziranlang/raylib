@@ -1,7 +1,7 @@
 #ifndef ZIRAN_RAYLIB_H
 #define ZIRAN_RAYLIB_H
 
-/* Portable, CPU-only subset of the raylib 6.2 C interface. */
+/* Portable software rendering and audio subset of the raylib 6.2 C interface. */
 #include <stdio.h>
 #include <stdarg.h>
 #include <math.h>
@@ -280,4 +280,10 @@ static inline Vector2 GetSplinePointCatmullRom(Vector2 a, Vector2 b, Vector2 c,
 #include "iqm.h"
 #include "parametric.h"
 #include "cubicmap.h"
+#ifdef ZIRAN_STDIO_H
+#include "../audio/pcm-client.h"
+#include "sound.h"
+#include "stream.h"
+#include "music.h"
+#endif
 #endif

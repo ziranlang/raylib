@@ -3,7 +3,7 @@
 Portable C99 implementations of a subset of the [raylib 6.2 API](https://github.com/raysan5/raylib/releases/tag/6.2).
 The separate [raygui C99 module](RAYGUI.md) provides immediate-mode controls.
 Include `<raylib.h>` from a Ziran C program or add this directory to a C99
-compiler's include path and link the math library. Keep the `raster` and `zip`
+compiler's include path and link the math library. Keep the `audio`, `raster` and `zip`
 modules alongside `raylib` at the revisions declared in `zx-package.json`.
 
 ```c
@@ -47,8 +47,8 @@ separately.
 blends two clips on a supplied skeleton and applies vertex skinning.
 
 Use `SetConfigFlags(FLAG_WINDOW_HIDDEN)` before `InitWindow` to allocate a
-software framebuffer. Visible windows, hardware input, GPU shaders and audio
-playback are unavailable. Use `PlayAutomationEvent` to inject events and
+software framebuffer. Visible windows, hardware input and GPU shaders are
+unavailable. Use `PlayAutomationEvent` to inject events and
 `PollInputEvents` to advance the frame. Keep drawing and state in one C
 translation unit. The software renderer uses pixel centers and interpolated
 colors. Edge pixels and float rounding may differ from OpenGL. Use RGBA8
@@ -92,10 +92,29 @@ The software renderer clips triangles and lines to each eye’s frustum.
 
 `CompressData` and `DecompressData` handle raw DEFLATE streams.
 
-Use `LoadWaveFromMemory` with `.wav` for little-endian 8-bit or 16-bit PCM
-and 32-bit IEEE float. `WaveFormat` converts mono and stereo PCM with linear
-resampling. `ExportWave` writes WAV or raw samples. Release the
-result of `LoadWave` with `UnloadWave`. Automation lists use text `c` and `e`
+`LoadWave` and `LoadWaveFromMemory` decode little-endian WAV files with
+8-, 16-, 24- or 32-bit integer PCM or 32-bit IEEE float samples to signed
+16-bit PCM. `WaveFormat` converts mono and stereo samples with linear
+resampling. `ExportWave` writes WAV or raw samples. Release waves with
+`UnloadWave`.
+
+ZX programs use the shared audio service on native hosts and in packaged
+web builds. Call `InitAudioDevice` and check `IsAudioDeviceReady` before
+loading sounds. Browsers require user activation for playback. The standalone
+C99 header supports offline wave operations without a playback service.
+
+- `LoadSound` and `LoadSoundFromWave` upload 48 kHz stereo float samples.
+  Aliases share samples and have independent playback, pitch, pan and volume.
+  Call `UnloadSoundAlias` on each alias before `UnloadSound` on the original.
+- Use `PlayAudioStream` and refill each of the two blocks with `UpdateAudioStream`
+  when `IsAudioStreamProcessed` returns true. Use mono or stereo 8-bit unsigned,
+  16-bit signed or 32-bit float samples. Release with `UnloadAudioStream`.
+- `LoadMusicStream` and `LoadMusicStreamFromMemory` retain uncompressed WAV
+  samples in memory. Call `UpdateMusicStream` regularly after `PlayMusicStream`
+  to queue audio. Release with `UnloadMusicStream` before `CloseAudioDevice`.
+  Compressed music, audio callbacks and mix processors are unsupported.
+
+Automation lists use text `c` and `e`
 records. Set a list and base frame before recording. `EndDrawing` records
 input and advances the frame. Stop recording before replaying events.
 
