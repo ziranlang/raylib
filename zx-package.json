@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "name": "ziran/raylib",
+  "license": "BSD-3-Clause",
+  "description": "Portable raylib geometry, color, text and CPU image operations for ZX.",
+  "entries": { "raylib": { "source": "raylib.c", "kind": "library" } },
+  "hosts": { "include": ["raylib.h", "colors.h", "image.h", "text.h"] },
+  "assets": ["LICENSE"]
+}

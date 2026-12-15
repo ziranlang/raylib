@@ -1,0 +1,294 @@
+/* CPU images created here have a contiguous, owned RGBA8 pixel buffer. */
+typedef enum {
+  PIXELFORMAT_UNCOMPRESSED_GRAYSCALE = 1,
+  PIXELFORMAT_UNCOMPRESSED_GRAY_ALPHA,
+  PIXELFORMAT_UNCOMPRESSED_R5G6B5,
+  PIXELFORMAT_UNCOMPRESSED_R8G8B8,
+  PIXELFORMAT_UNCOMPRESSED_R5G5B5A1,
+  PIXELFORMAT_UNCOMPRESSED_R4G4B4A4,
+  PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,
+  PIXELFORMAT_UNCOMPRESSED_R32,
+  PIXELFORMAT_UNCOMPRESSED_R32G32B32,
+  PIXELFORMAT_UNCOMPRESSED_R32G32B32A32,
+  PIXELFORMAT_UNCOMPRESSED_R16,
+  PIXELFORMAT_UNCOMPRESSED_R16G16B16,
+  PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
+} PixelFormat;
+
+static inline int GetPixelDataSize(int width, int height, int format) {
+  static const int sizes[] = {0, 1, 2, 2, 3, 2, 2, 4, 4, 12, 16, 2, 6, 8};
+  if (format < 1 || format > 13 || width <= 0 || height <= 0 ||
+      width > 2147483647 / height / sizes[format]) {
+    return 0;
+  }
+  return width * height * sizes[format];
+}
+
+static inline bool IsImageValid(Image image) {
+  return image.data != NULL && image.width > 0 && image.height > 0 &&
+         image.format > 0 && image.mipmaps > 0;
+}
+
+static inline Color *zr_pixels(Image image) {
+  if (!IsImageValid(image) || image.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
+    return NULL;
+  }
+  return (Color *)image.data;
+}
+
+static inline Image GenImageColor(int w, int h, Color color) {
+  int size = GetPixelDataSize(w, h, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+  Color *pixels = size ? malloc(size) : NULL;
+  if (!pixels) {
+    return (Image){0};
+  }
+  for (int i = 0; i < w * h; i++) {
+    pixels[i] = color;
+  }
+  return (Image){pixels, w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+}
+
+static inline Image GenImageChecked(int w, int h, int cellX, int cellY, Color a,
+                                    Color b) {
+  if (cellX <= 0 || cellY <= 0) {
+    return (Image){0};
+  }
+  Image image = GenImageColor(w, h, a);
+  Color *pixels = zr_pixels(image);
+  if (pixels) {
+    for (int y = 0; y < h; y++) {
+      for (int x = 0; x < w; x++) {
+        if ((x / cellX + y / cellY) % 2) {
+          pixels[y * w + x] = b;
+        }
+      }
+    }
+  }
+  return image;
+}
+
+static inline void UnloadImage(Image image) {
+  free(image.data);
+}
+
+static inline void UnloadImageColors(Color *colors) {
+  free(colors);
+}
+
+static inline Color *LoadImageColors(Image image) {
+  Color *pixels = zr_pixels(image);
+  int size = GetPixelDataSize(image.width, image.height, image.format);
+  if (!pixels || !size) {
+    return NULL;
+  }
+  Color *copy = malloc(size);
+  if (copy) {
+    memcpy(copy, pixels, size);
+  }
+  return copy;
+}
+
+static inline Image ImageCopy(Image image) {
+  image.data = LoadImageColors(image);
+  image.mipmaps = 1;
+  return image;
+}
+
+static inline Color GetImageColor(Image image, int x, int y) {
+  Color *pixels = zr_pixels(image);
+  if (!pixels || x < 0 || y < 0 || x >= image.width || y >= image.height) {
+    return BLANK;
+  }
+  return pixels[y * image.width + x];
+}
+
+static inline void ImageClearBackground(Image *image, Color color) {
+  Color *pixels = zr_pixels(*image);
+  if (pixels) {
+    for (int i = 0; i < image->width * image->height; i++) {
+      pixels[i] = color;
+    }
+  }
+}
+
+static inline void ImageDrawPixel(Image *image, int x, int y, Color color) {
+  Color *pixels = zr_pixels(*image);
+  if (pixels && x >= 0 && y >= 0 && x < image->width && y < image->height) {
+    pixels[y * image->width + x] = color;
+  }
+}
+
+static inline void ImageDrawPixelV(Image *image, Vector2 p, Color color) {
+  ImageDrawPixel(image, (int)p.x, (int)p.y, color);
+}
+
+static inline void ImageDrawLine(Image *image, int x, int y, int ex, int ey,
+                                 Color color) {
+  int dx = abs(ex - x), dy = -abs(ey - y), sx = x < ex ? 1 : -1, sy = y < ey ? 1 : -1;
+  int error = dx + dy;
+  for (;;) {
+    ImageDrawPixel(image, x, y, color);
+    if (x == ex && y == ey) {
+      break;
+    }
+    int step = 2 * error;
+    if (step >= dy) {
+      error += dy;
+      x += sx;
+    }
+    if (step <= dx) {
+      error += dx;
+      y += sy;
+    }
+  }
+}
+
+static inline void ImageDrawLineV(Image *image, Vector2 a, Vector2 b, Color color) {
+  ImageDrawLine(image, (int)a.x, (int)a.y, (int)b.x, (int)b.y, color);
+}
+
+static inline void ImageDrawLineStrip(Image *image, const Vector2 *points, int count,
+                                      Color color) {
+  for (int i = 1; i < count; i++) {
+    ImageDrawLineV(image, points[i - 1], points[i], color);
+  }
+}
+
+static inline void ImageDrawRectangle(Image *image, int x, int y, int w, int h,
+                                      Color color) {
+  int right = fmin((double)x + w, image->width),
+      bottom = fmin((double)y + h, image->height);
+  for (int row = y < 0 ? 0 : y; row < bottom; row++) {
+    for (int col = x < 0 ? 0 : x; col < right; col++) {
+      ImageDrawPixel(image, col, row, color);
+    }
+  }
+}
+
+static inline void ImageDrawRectangleV(Image *image, Vector2 p, Vector2 size,
+                                       Color color) {
+  ImageDrawRectangle(image, p.x, p.y, size.x, size.y, color);
+}
+
+static inline void ImageDrawRectangleRec(Image *image, Rectangle r, Color color) {
+  ImageDrawRectangle(image, r.x, r.y, r.width, r.height, color);
+}
+
+static inline void ImageDrawRectangleLinesEx(Image *image, Rectangle r, int thick,
+                                             Color color) {
+  ImageDrawRectangle(image, r.x, r.y, r.width, thick, color);
+  ImageDrawRectangle(image, r.x, r.y + r.height - thick, r.width, thick, color);
+  ImageDrawRectangle(image, r.x, r.y, thick, r.height, color);
+  ImageDrawRectangle(image, r.x + r.width - thick, r.y, thick, r.height, color);
+}
+
+static inline void ImageDrawRectangleLines(Image *image, int x, int y, int w, int h,
+                                           Color color) {
+  ImageDrawRectangleLinesEx(image, (Rectangle){x, y, w, h}, 1, color);
+}
+
+static inline Image ImageFromImage(Image image, Rectangle area) {
+  if (!zr_pixels(image)) {
+    return (Image){0};
+  }
+  Rectangle r = GetCollisionRec(area, (Rectangle){0, 0, image.width, image.height});
+  Image part = GenImageColor((int)r.width, (int)r.height, BLANK);
+  Color *dst = zr_pixels(part), *src = zr_pixels(image);
+  for (int y = 0; y < part.height; y++) {
+    memcpy(dst + y * part.width, src + (y + (int)r.y) * image.width + (int)r.x,
+           part.width * sizeof(Color));
+  }
+  return part;
+}
+
+static inline void zr_replace_image(Image *image, Image next) {
+  if (IsImageValid(next)) {
+    UnloadImage(*image);
+    *image = next;
+  }
+}
+
+static inline void ImageCrop(Image *image, Rectangle area) {
+  zr_replace_image(image, ImageFromImage(*image, area));
+}
+
+static inline void zr_transform_image(Image *image, int w, int h, int turns, bool flipX,
+                                      bool flipY) {
+  if (!zr_pixels(*image)) {
+    return;
+  }
+  Image next = GenImageColor(w, h, BLANK);
+  Color *dst = zr_pixels(next);
+  if (!dst) {
+    return;
+  }
+  for (int y = 0; y < h; y++) {
+    for (int x = 0; x < w; x++) {
+      int sx = turns == 1    ? y
+               : turns == -1 ? image->width - 1 - y
+                             : (int)((int64_t)x * image->width / w);
+      int sy = turns == 1    ? image->height - 1 - x
+               : turns == -1 ? x
+                             : (int)((int64_t)y * image->height / h);
+      if (flipX) {
+        sx = image->width - 1 - sx;
+      }
+      if (flipY) {
+        sy = image->height - 1 - sy;
+      }
+      dst[y * w + x] = GetImageColor(*image, sx, sy);
+    }
+  }
+  zr_replace_image(image, next);
+}
+
+static inline void ImageFlipHorizontal(Image *image) {
+  zr_transform_image(image, image->width, image->height, 0, true, false);
+}
+
+static inline void ImageFlipVertical(Image *image) {
+  zr_transform_image(image, image->width, image->height, 0, false, true);
+}
+
+static inline void ImageRotateCW(Image *image) {
+  zr_transform_image(image, image->height, image->width, 1, false, false);
+}
+
+static inline void ImageRotateCCW(Image *image) {
+  zr_transform_image(image, image->height, image->width, -1, false, false);
+}
+
+static inline void ImageResizeNN(Image *image, int width, int height) {
+  zr_transform_image(image, width, height, 0, false, false);
+}
+
+static inline void ImageColorTint(Image *image, Color tint) {
+  Color *p = zr_pixels(*image);
+  if (p) {
+    for (int i = 0; i < image->width * image->height; i++) {
+      p[i] = ColorTint(p[i], tint);
+    }
+  }
+}
+
+static inline void ImageColorInvert(Image *image) {
+  Color *p = zr_pixels(*image);
+  if (p) {
+    for (int i = 0; i < image->width * image->height; i++) {
+      p[i].r = 255 - p[i].r;
+      p[i].g = 255 - p[i].g;
+      p[i].b = 255 - p[i].b;
+    }
+  }
+}
+
+static inline void ImageColorReplace(Image *image, Color color, Color replacement) {
+  Color *p = zr_pixels(*image);
+  if (p) {
+    for (int i = 0; i < image->width * image->height; i++) {
+      if (ColorIsEqual(p[i], color)) {
+        p[i] = replacement;
+      }
+    }
+  }
+}
