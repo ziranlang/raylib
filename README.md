@@ -94,6 +94,8 @@ single screen and omits physical dimensions, refresh rate and device name.
 icon list or the browser canvas's favicon links. The combined list including
 two size fields per image must fit in 4,194,304 words. `SetExitKey` changes
 which key asks the application to close when events are polled.
+`OpenURL` accepts HTTP and HTTPS links without single quotes. Invoke it from a
+user action in a browser. The API does not report whether navigation succeeds.
 After `PollInputEvents`, check `IsFileDropped()` and call `LoadDroppedFiles()`
 to borrow the current `FilePathList`. Linux provides file paths. Browsers
 provide names only. These events do not import file contents into ZX storage.

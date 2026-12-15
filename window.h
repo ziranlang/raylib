@@ -113,6 +113,12 @@ static inline void SetWindowIcons(Image *images, int count) {
   }
 }
 
+static inline void OpenURL(const char *url) {
+  if (url && !strchr(url, '\'')) {
+    zr_window_request("openURL", 0, 0, zxv_string(url));
+  }
+}
+
 static inline void SetWindowTitle(const char *title) {
   if (title && zr_host_window) {
     zr_window_request("title", 0, 0, zxv_string(title));
