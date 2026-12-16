@@ -80,6 +80,13 @@ are 48 names, 63 characters per name, 127 registers and 24 nested expressions.
 Custom vertex stages, integer uniforms, branches, loops and user functions
 are unsupported. Check `IsShaderValid` before drawing.
 
+`ImageDrawTextPro` rotates a tinted text image around the requested origin,
+placing that origin at the destination position. This extends the empty
+implementation in raylib 6.2. Stereo configurations contain matrices and
+vectors by value. `UnloadVrStereoConfig` preserves the active copy and sends
+the same informational diagnostic as 6.2 through the trace callback. There is
+no allocation to free.
+
 ## Windows, offscreen drawing and input
 
 ZX applications use `InitWindow` to create a window on Linux or a canvas in
@@ -94,18 +101,22 @@ an empty string for invalid indices and unavailable labels. Browser screens
 omit physical dimensions and refresh rate.
 
 On X11, `GetWindowHandle()` returns the address of an `unsigned long` holding
-the window ID. It is valid only while the window is open. `GetClipboardText()`
-returns borrowed text from SDL until the next read or `CloseWindow()`. Browsers
-provide neither an X11 handle nor synchronous clipboard reads. Both functions
-return `NULL` there. `SetClipboardText()` writes UTF-8 text with an open window.
-Use a user action in a secure browser context and yield to the event loop for
-the asynchronous write. Browser permission rules apply.
+the current window ID. Use it only while the window is open. A browser has no
+native window handle and returns `NULL`. On X11, physical dimensions and refresh
+rate come from the selected output and active mode. Missing values return zero.
 
-`GetClipboardImage()` decodes an X11 `image/png` selection with the same
-PNG decoder as `LoadImageFromMemory`. Each successful call returns a separate
-image. Release it with `UnloadImage`. Unsupported formats, invalid data,
-transfers over 16 MiB or longer than one second, and browsers without a
-synchronous clipboard return an empty image.
+`EnableEventWaiting()` makes the first input poll of a frame wait for an event
+on Linux and in packaged browsers. In a browser the runtime suspends the caller
+while the queue is empty. `DisableEventWaiting()` restores ordinary polling.
+
+`GetClipboardText()` returns borrowed UTF-8 text until the next read or
+`CloseWindow()`. `SetClipboardText()` completes the transfer before returning.
+`GetClipboardImage()` decodes `image/png` with the same decoder as
+`LoadImageFromMemory`. Release each independently owned result with
+`UnloadImage`. Denied or unavailable reads return `NULL` or an empty image.
+PNG transfers are limited to 16 MiB and X11 transfers time out after one
+second. Browser transfers require a secure context and clipboard permission.
+They resume the same ZX call when the Clipboard API completes.
 
 After `InitWindow`, use `SetGamepadMappings` to load newline-separated SDL
 controller mappings. The last matching record for a GUID takes effect on the
@@ -140,8 +151,7 @@ asks the window manager to minimize the client. Poll events before checking
 change the canvas layout within the page. `ToggleFullscreen` and
 `ToggleBorderlessWindowed` both require user activation in browsers. Yield
 and poll input to observe the granted mode or an exit. The browser controls
-screen resolution. Only Linux supports blocking event waits and display mode
-changes. GPU shaders remain unsupported.
+screen resolution. Only Linux supports display mode changes. GPU shaders remain unsupported.
 
 For a headless build, define `ZIRAN_RAYLIB_OFFSCREEN` before including
 `<raylib.h>` to omit the host window service. Set `FLAG_WINDOW_HIDDEN` with

@@ -298,6 +298,13 @@ static inline void EndMode2D(void) {
 static bool zr_stereo;
 static VrStereoConfig zr_eyes;
 
+// The configuration owns no allocations. The pinned API reports this through
+// the trace callback and preserves both the caller's value and any active copy.
+static inline void UnloadVrStereoConfig(VrStereoConfig config) {
+  (void)config;
+  TraceLog(LOG_INFO, "UnloadVrStereoConfig not implemented in rcore.c");
+}
+
 static inline void BeginVrStereoMode(VrStereoConfig config) {
   zr_eyes = config;
   zr_stereo = true;
@@ -462,6 +469,7 @@ static inline void zr_close_shaders(void);
 static inline void CloseWindow(void) {
 #if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
   zr_clear_mappings();
+  zr_x11_window = 0;
   free(zr_clipboard_text);
   zr_clipboard_text = NULL;
   if (zr_host_window) {

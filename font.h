@@ -234,15 +234,33 @@ static inline Image ImageText(const char *text, int fontSize, Color color) {
   return imText;
 }
 
-static inline void ImageDrawTextEx(Image *dst, Font font, const char *text,
-                                   Vector2 position, float fontSize, float spacing,
-                                   Color tint) {
+static inline void ImageDrawTextPro(Image *dst, Font font, const char *text,
+                                    Vector2 position, Vector2 origin, float rotation,
+                                    float fontSize, float spacing, Color tint) {
+  if (!dst || !IsImageValid(*dst) || !text || !*text) {
+    return;
+  }
   Image imText = ImageTextEx(font, text, fontSize, spacing, tint);
   Rectangle srcRec = {0.0f, 0.0f, (float)imText.width, (float)imText.height};
   Rectangle dstRec = {position.x, position.y, (float)imText.width,
                       (float)imText.height};
-  ImageDrawImagePro(dst, imText, srcRec, dstRec, (Vector2){0}, 0.0f, WHITE);
+  if (rotation == 0) {
+    dstRec.x -= origin.x;
+    dstRec.y -= origin.y;
+    ImageDrawImagePro(dst, imText, srcRec, dstRec, (Vector2){0}, 0, WHITE);
+  } else {
+    float c = cos(rotation * DEG2RAD), s = sin(rotation * DEG2RAD);
+    Vector2 corner = {position.x - origin.x * c + origin.y * s,
+                      position.y - origin.x * s - origin.y * c};
+    ImageDrawImageEx(dst, imText, corner, rotation, 1, WHITE);
+  }
   UnloadImage(imText);
+}
+
+static inline void ImageDrawTextEx(Image *dst, Font font, const char *text,
+                                   Vector2 position, float fontSize, float spacing,
+                                   Color tint) {
+  ImageDrawTextPro(dst, font, text, position, (Vector2){0}, 0, fontSize, spacing, tint);
 }
 
 static inline void ImageDrawText(Image *dst, const char *text, int posX, int posY,

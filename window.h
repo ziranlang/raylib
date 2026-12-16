@@ -113,16 +113,18 @@ static inline void SetWindowIcons(Image *images, int count) {
   }
 }
 
+static unsigned long zr_x11_window;
+
 static inline void *GetWindowHandle(void) {
   // The GLFW X11 interface returns the address of a Window, not an XID cast
   // to a pointer. No native address crosses the provider boundary.
-  static unsigned long xid;
+  zr_x11_window = 0;
   zx_value handle = zr_window_query("x11Window", 0, 0);
   if (!zxv_is_number(handle)) {
     return NULL;
   }
-  xid = (unsigned long)zx_number(handle);
-  return xid ? &xid : NULL;
+  zr_x11_window = (unsigned long)zx_number(handle);
+  return zr_x11_window ? &zr_x11_window : NULL;
 }
 
 static char *zr_clipboard_text;
