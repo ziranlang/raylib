@@ -5,6 +5,8 @@
   "description": "C99 raylib geometry, software rendering, images, text, input, audio and data processing for ZX.",
   "dependencies": {
     "ziran/audio": "d7162c52f785ca711853ee9b904321bddf294c86",
+    "ziran/bytes": "6c2dddeeb15508bc70a37505981dd721871c6994",
+    "ziran/crypto": "832a32f962e147446804d0b8b7b288ef39e4e1b6",
     "ziran/host": "3359dbe05f3d366a7981af6d0b4872e794c46275",
     "ziran/raster": "5d7088c6e816dafa9f9a7f42a5a5e04602bbbde0",
     "ziran/zip": "a2bb6da55d123f3cb62ba148e64088cb50854481"

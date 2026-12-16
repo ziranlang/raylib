@@ -49,6 +49,10 @@
 #undef codes
 #undef dynamic
 
+static inline unsigned int ComputeCRC32(const unsigned char *data, int dataSize) {
+  return data && dataSize > 0 ? ziran_zip_crc32(0, data, (size_t)dataSize) : 0;
+}
+
 static inline unsigned char *CompressData(const unsigned char *data, int length,
                                           int *size) {
   if (!size) {

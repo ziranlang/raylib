@@ -1,3 +1,5 @@
+#include "../bytes/ieee754.h"
+
 /* RIFF/WAVE PCM and IEEE float, using raylib's little-endian sample layout. */
 static inline unsigned int zr_wave_uint(const unsigned char *bytes, int n) {
   unsigned int value = 0;
@@ -14,14 +16,7 @@ static inline void zr_wave_write(unsigned char *bytes, unsigned int value, int n
 }
 
 static inline float zr_read_float(const unsigned char *p) {
-  unsigned bits = zr_wave_uint(p, 4), exponent = (bits >> 23) & 255,
-           mantissa = bits & 0x7fffff;
-  if (exponent == 255) {
-    return mantissa ? NAN : ((bits >> 31) ? -INFINITY : INFINITY);
-  }
-  double value = ldexp(exponent ? mantissa + 8388608 : mantissa,
-                       exponent ? (int)exponent - 150 : -149);
-  return (bits >> 31) ? -value : value;
+  return (float)ziran_unpack_float(p, 4);
 }
 
 /* LoadWave normalizes samples to signed 16-bit PCM. Music streams retain
@@ -120,30 +115,6 @@ static inline Wave LoadWave(const char *path) {
   return wave;
 }
 
-/* ZX stores floating values independently from their byte representation. */
-static inline unsigned int zr_float_bits(float sample) {
-  unsigned int sign = signbit(sample) ? 0x80000000u : 0;
-  if (isnan(sample)) {
-    return sign | 0x7fc00000u;
-  }
-  if (isinf(sample)) {
-    return sign | 0x7f800000u;
-  }
-  if (sample == 0) {
-    return sign;
-  }
-  int exponent;
-  double mantissa = frexp(fabs(sample), &exponent);
-  if (exponent > 128) {
-    return sign | 0x7f800000u;
-  }
-  if (exponent < -125) {
-    return sign | (unsigned int)nearbyint(ldexp(fabs(sample), 149));
-  }
-  unsigned int fraction = (unsigned int)nearbyint(mantissa * 16777216.0);
-  return sign | (((unsigned int)(exponent + 125) << 23) + fraction);
-}
-
 static inline void zr_wave_encode(unsigned char *bytes, Wave wave) {
   unsigned int count = wave.frameCount * wave.channels;
   if (wave.sampleSize == 8) {
@@ -154,7 +125,7 @@ static inline void zr_wave_encode(unsigned char *bytes, Wave wave) {
     if (wave.sampleSize == 16) {
       zr_wave_write(bytes + 2 * i, (unsigned int)((short *)wave.data)[i], 2);
     } else {
-      zr_wave_write(bytes + 4 * i, zr_float_bits(((float *)wave.data)[i]), 4);
+      ziran_pack_float(bytes + 4 * i, ((float *)wave.data)[i], 4);
     }
   }
 }
