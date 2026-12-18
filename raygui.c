@@ -58,37 +58,28 @@ static void bind_GuiSetIconScale(double scale) {
 static void zx_module_init(void) {
   Value api = zx_object();
   zx_set(api, "GuiSetStyle", zxv_bind(set_style, zx_null()));
-  zxv_export("GuiSetStyle", zx_get(api, "GuiSetStyle"),
-             "(control: number, property: number, value: number) => void");
+  zxv_export("GuiSetStyle", zx_get(api, "GuiSetStyle"));
   zx_set(api, "GuiGetStyle", zxv_bind(get_style, zx_null()));
-  zxv_export("GuiGetStyle", zx_get(api, "GuiGetStyle"),
-             "(control: number, property: number) => number");
+  zxv_export("GuiGetStyle", zx_get(api, "GuiGetStyle"));
   zx_set(api, "GuiEnable", zxv_callback(bind_GuiEnable));
-  zxv_export("GuiEnable", zx_get(api, "GuiEnable"), "() => void");
+  zxv_export("GuiEnable", zx_get(api, "GuiEnable"));
   zx_set(api, "GuiDisable", zxv_callback(bind_GuiDisable));
-  zxv_export("GuiDisable", zx_get(api, "GuiDisable"), "() => void");
+  zxv_export("GuiDisable", zx_get(api, "GuiDisable"));
   zx_set(api, "GuiLock", zxv_callback(bind_GuiLock));
-  zxv_export("GuiLock", zx_get(api, "GuiLock"), "() => void");
+  zxv_export("GuiLock", zx_get(api, "GuiLock"));
   zx_set(api, "GuiUnlock", zxv_callback(bind_GuiUnlock));
-  zxv_export("GuiUnlock", zx_get(api, "GuiUnlock"), "() => void");
+  zxv_export("GuiUnlock", zx_get(api, "GuiUnlock"));
   zx_set(api, "GuiLoadStyleDefault", zxv_callback(bind_GuiLoadStyleDefault));
-  zxv_export("GuiLoadStyleDefault", zx_get(api, "GuiLoadStyleDefault"), "() => void");
+  zxv_export("GuiLoadStyleDefault", zx_get(api, "GuiLoadStyleDefault"));
   zx_set(api, "GuiGetState", zxv_callback(bind_GuiGetState));
-  zxv_export("GuiGetState", zx_get(api, "GuiGetState"), "() => number");
+  zxv_export("GuiGetState", zx_get(api, "GuiGetState"));
   zx_set(api, "GuiIsLocked", zxv_callback(bind_GuiIsLocked));
-  zxv_export("GuiIsLocked", zx_get(api, "GuiIsLocked"), "() => boolean");
+  zxv_export("GuiIsLocked", zx_get(api, "GuiIsLocked"));
   zx_set(api, "GuiSetState", zxv_callback(bind_GuiSetState));
-  zxv_export("GuiSetState", zx_get(api, "GuiSetState"), "(state: number) => void");
+  zxv_export("GuiSetState", zx_get(api, "GuiSetState"));
   zx_set(api, "GuiSetAlpha", zxv_callback(bind_GuiSetAlpha));
-  zxv_export("GuiSetAlpha", zx_get(api, "GuiSetAlpha"), "(alpha: number) => void");
+  zxv_export("GuiSetAlpha", zx_get(api, "GuiSetAlpha"));
   zx_set(api, "GuiSetIconScale", zxv_callback(bind_GuiSetIconScale));
-  zxv_export("GuiSetIconScale", zx_get(api, "GuiSetIconScale"),
-             "(scale: number) => void");
-  zxv_export("Raygui", api,
-             "{ GuiSetStyle(control: number, property: number, value: number): void; "
-             "GuiGetStyle(control: number, property: number): number; GuiEnable(): "
-             "void; GuiDisable(): void; GuiLock(): void; GuiUnlock(): void; "
-             "GuiLoadStyleDefault(): void; GuiGetState(): number; GuiIsLocked(): "
-             "boolean; GuiSetState(state: number): void; GuiSetAlpha(alpha: number): "
-             "void; GuiSetIconScale(scale: number): void; }");
+  zxv_export("GuiSetIconScale", zx_get(api, "GuiSetIconScale"));
+  zxv_export("Raygui", api);
 }

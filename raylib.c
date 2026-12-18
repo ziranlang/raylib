@@ -33,22 +33,12 @@ static double color_contrast(double rgba, double contrast) {
 static void zx_module_init(void) {
   Value api = zx_object();
   zx_set(api, "CheckCollisionRecs", zxv_bind(overlaps, zx_null()));
-  zxv_export("CheckCollisionRecs", zx_get(api, "CheckCollisionRecs"),
-             "(a: { x: number, y: number, width: number, height: number }, b: { x: "
-             "number, y: number, width: number, height: number }) => boolean");
+  zxv_export("CheckCollisionRecs", zx_get(api, "CheckCollisionRecs"));
   zx_set(api, "ColorLerpRGBA", zxv_bind(lerp, zx_null()));
-  zxv_export("ColorLerpRGBA", zx_get(api, "ColorLerpRGBA"),
-             "(a: number, b: number, factor: number) => number");
+  zxv_export("ColorLerpRGBA", zx_get(api, "ColorLerpRGBA"));
   zx_set(api, "ColorBrightnessRGBA", zxv_callback(color_brightness));
-  zxv_export("ColorBrightnessRGBA", zx_get(api, "ColorBrightnessRGBA"),
-             "(rgba: number, factor: number) => number");
+  zxv_export("ColorBrightnessRGBA", zx_get(api, "ColorBrightnessRGBA"));
   zx_set(api, "ColorContrastRGBA", zxv_callback(color_contrast));
-  zxv_export("ColorContrastRGBA", zx_get(api, "ColorContrastRGBA"),
-             "(rgba: number, contrast: number) => number");
-  zxv_export("Raylib", api,
-             "{ CheckCollisionRecs(a: { x: number, y: number, width: number, height: "
-             "number }, b: { x: number, y: number, width: number, height: number }): "
-             "boolean; ColorLerpRGBA(a: number, b: number, factor: number): number; "
-             "ColorBrightnessRGBA(rgba: number, factor: number): number; "
-             "ColorContrastRGBA(rgba: number, contrast: number): number; }");
+  zxv_export("ColorContrastRGBA", zx_get(api, "ColorContrastRGBA"));
+  zxv_export("Raylib", api);
 }
