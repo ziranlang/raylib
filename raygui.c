@@ -56,6 +56,28 @@ static void bind_GuiSetIconScale(double scale) {
 }
 
 static void zx_module_init(void) {
+  zxv_type_source(
+      "export declare const GuiSetStyle: (control: number, property: number, "
+      "value: number) => void;\n"
+      "export declare const GuiGetStyle: (control: number, property: number) => "
+      "number;\n"
+      "export declare const GuiEnable: () => void;\n"
+      "export declare const GuiDisable: () => void;\n"
+      "export declare const GuiLock: () => void;\n"
+      "export declare const GuiUnlock: () => void;\n"
+      "export declare const GuiLoadStyleDefault: () => void;\n"
+      "export declare const GuiGetState: () => number;\n"
+      "export declare const GuiIsLocked: () => boolean;\n"
+      "export declare const GuiSetState: (state: number) => void;\n"
+      "export declare const GuiSetAlpha: (alpha: number) => void;\n"
+      "export declare const GuiSetIconScale: (scale: number) => void;\n"
+      "export declare const Raygui: { GuiSetStyle(control: number, property: "
+      "number, value: number): void; GuiGetStyle(control: number, property: "
+      "number): number; GuiEnable(): void; GuiDisable(): void; GuiLock(): void; "
+      "GuiUnlock(): void; GuiLoadStyleDefault(): void; GuiGetState(): number; "
+      "GuiIsLocked(): boolean; GuiSetState(state: number): void; "
+      "GuiSetAlpha(alpha: number): void; GuiSetIconScale(scale: number): void; "
+      "};\n");
   Value api = zx_object();
   zx_set(api, "GuiSetStyle", zxv_bind(set_style, zx_null()));
   zxv_export("GuiSetStyle", zx_get(api, "GuiSetStyle"));

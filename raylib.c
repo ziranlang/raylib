@@ -31,6 +31,22 @@ static double color_contrast(double rgba, double contrast) {
 }
 
 static void zx_module_init(void) {
+  zxv_type_source(
+      "export declare const CheckCollisionRecs: (a: { x: number; y: number; "
+      "width: number; height: number; }, b: { x: number; y: number; width: "
+      "number; height: number; }) => boolean;\n"
+      "export declare const ColorLerpRGBA: (a: number, b: number, factor: "
+      "number) => number;\n"
+      "export declare const ColorBrightnessRGBA: (rgba: number, factor: number) "
+      "=> number;\n"
+      "export declare const ColorContrastRGBA: (rgba: number, contrast: number) "
+      "=> number;\n"
+      "export declare const Raylib: { CheckCollisionRecs(a: { x: number; y: "
+      "number; width: number; height: number; }, b: { x: number; y: number; "
+      "width: number; height: number; }): boolean; ColorLerpRGBA(a: number, b: "
+      "number, factor: number): number; ColorBrightnessRGBA(rgba: number, "
+      "factor: number): number; ColorContrastRGBA(rgba: number, contrast: "
+      "number): number; };\n");
   Value api = zx_object();
   zx_set(api, "CheckCollisionRecs", zxv_bind(overlaps, zx_null()));
   zxv_export("CheckCollisionRecs", zx_get(api, "CheckCollisionRecs"));
