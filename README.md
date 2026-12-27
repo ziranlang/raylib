@@ -36,7 +36,9 @@ free generated geometry with `UnloadMesh`. Source adapted from
 raylib is marked and distributed under `RAYLIB-LICENSE`.
 
 `UploadMesh` copies vertex streams into the software renderer. Change them
-with `UpdateMeshBuffer`. `LoadModelFromMesh` takes ownership of a mesh.
+with `UpdateMeshBuffer`. For missing color and texture coordinate streams,
+`rlSetVertexAttributeDefault` supplies one to four floating-point components.
+`LoadModelFromMesh` takes ownership of a mesh.
 `LoadModel` reads Wavefront OBJ geometry and MTL materials. Draw solid or
 wireframe models with the built-in texture and color pipeline. Inspect the
 shader from `LoadMaterialDefault` with `IsShaderValid`, `GetShaderLocation`

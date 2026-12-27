@@ -147,6 +147,9 @@ static inline void zr_dispose_mesh(unsigned int id) {
  * Uniform locations belong to a separate namespace. */
 enum { ZR_POSITION = 0, ZR_TEXCOORD = 1, ZR_COLOR = 3 };
 
+static Color zr_attribute_color = {255, 255, 255, 255};
+static Vector2 zr_attribute_uv;
+
 static inline void *zr_mesh_attr(Mesh m, int slot) {
   switch (slot) {
   case ZR_POSITION:
@@ -239,6 +242,12 @@ static inline void UploadMesh(Mesh *mesh, bool dynamic) {
   p->id = ++zr_buffer_serial;
   p->next = zr_mesh_buffers;
   zr_mesh_buffers = p;
+  if (!mesh->colors) {
+    zr_attribute_color = WHITE;
+  }
+  if (!mesh->texcoords) {
+    zr_attribute_uv = (Vector2){0};
+  }
   mesh->vaoId = p->id;
   mesh->vboId = ids;
 }
@@ -510,10 +519,13 @@ static inline void zr_draw_mesh(Mesh mesh, Material material, Matrix transform,
     }
     for (int j = 0; j < (wires ? 6 : 3); j++) {
       int k = wires ? ((j + 1) / 2) % 3 : j, id = index[k];
-      Color color = m.colors ? ColorTint(((Color *)m.colors)[id], base) : base;
+      Color color =
+          ColorTint(m.colors ? ((Color *)m.colors)[id] : zr_attribute_color, base);
       rlColor4ub(color.r, color.g, color.b, color.a);
       if (m.texcoords) {
         rlTexCoord2f(m.texcoords[id * 2], m.texcoords[id * 2 + 1]);
+      } else {
+        rlTexCoord2f(zr_attribute_uv.x, zr_attribute_uv.y);
       }
       rlVertex3f(v[k].x, v[k].y, v[k].z);
     }

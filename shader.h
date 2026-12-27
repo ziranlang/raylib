@@ -25,6 +25,24 @@ typedef enum {
   SHADER_ATTRIB_VEC4
 } ShaderAttributeDataType;
 
+// Generic attributes supply missing components as (0, 0, 0, 1). The
+// software vertex stage consumes color and UV when a stream is absent.
+static inline void rlSetVertexAttributeDefault(int locIndex, const void *value,
+                                               int attribType, int count) {
+  if (!value || attribType < SHADER_ATTRIB_FLOAT || attribType > SHADER_ATTRIB_VEC4 ||
+      count != attribType + 1) {
+    return;
+  }
+  const float *v = value;
+  if (locIndex == ZR_COLOR) {
+    zr_attribute_color =
+        (Color){zr_channel(v[0]), count > 1 ? zr_channel(v[1]) : 0,
+                count > 2 ? zr_channel(v[2]) : 0, count > 3 ? zr_channel(v[3]) : 255};
+  } else if (locIndex == ZR_TEXCOORD) {
+    zr_attribute_uv = (Vector2){v[0], count > 1 ? v[1] : 0};
+  }
+}
+
 static zr_program *zr_programs;
 static unsigned int zr_next_program = 2;
 
@@ -173,6 +191,8 @@ static inline void UnloadShader(Shader shader) {
 }
 
 static inline void zr_close_shaders(void) {
+  zr_attribute_color = WHITE;
+  zr_attribute_uv = (Vector2){0};
   while (zr_programs) {
     UnloadShader(zr_programs->shader);
   }
