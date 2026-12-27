@@ -51,12 +51,20 @@ static inline double zr_audio_number(zx_value request, const char *key) {
   return zxv_is_number(value) ? zxv_as_number(value) : 0;
 }
 
-static inline void InitAudioDevice(void) {
-  zx_audio_request(zx_audio_command("deviceOpen"));
-}
-
 static inline bool IsAudioDeviceReady(void) {
   return zr_audio_flag(zx_audio_command("deviceReady"), "ready");
+}
+
+static inline void InitAudioDevice(void) {
+  // The native service acknowledges mixer startup before its output stream
+  // opens. A browser waiting for user activation does not acknowledge ready.
+  if (!zr_audio_flag(zx_audio_command("deviceOpen"), "ready")) {
+    return;
+  }
+  double deadline = GetTime() + 3;
+  while (!IsAudioDeviceReady() && GetTime() < deadline) {
+    WaitTime(0.001);
+  }
 }
 
 static inline void zr_close_mix(void);
