@@ -187,6 +187,9 @@ static inline bool zr_obj_corner(char *s, int np, int nt, int nn, zr_obj_index *
 }
 
 static inline Model LoadModel(const char *path) {
+  if (path && IsFileExtension(path, ".iqm")) {
+    return zr_load_iqm(path);
+  }
   Model model = {0};
   if (!path || !IsFileExtension(path, ".obj")) {
     return model;

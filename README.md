@@ -45,6 +45,11 @@ and `GetShaderLocationAttrib`. Its vertex inputs are `vertexPosition`,
 `colDiffuse`. Unused locations are −1.
 `UnloadModel` releases mesh storage and material maps. Unload shared textures
 separately.
+`LoadModel` also reads skinned IQM v2 meshes with float positions, UVs and
+normals, byte joint indices and weights, and optional tangents and colors.
+The loader reuses the IQM animation reader for joint transforms and the
+mesh upload path for drawing. It uses the default material. Joint names,
+parents and the bone count live on `model.skeleton`.
 `LoadModelAnimations` reads IQM v2 animation clips. `UpdateModelAnimationEx`
 blends two clips on a supplied skeleton and applies vertex skinning.
 
