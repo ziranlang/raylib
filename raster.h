@@ -248,7 +248,47 @@ static inline bool zr_edge(Vector2 from, Vector2 to) {
   return from.y > to.y || (from.y == to.y && from.x < to.x);
 }
 
-static inline void zr_triangle(Image im, zr_vertex a, zr_vertex b, zr_vertex c) {
+/* Both triangles of an axis-aligned textured quad share one UV plane.
+ * Compute its gradients once in OpenGL viewport coordinates. In particular,
+ * do not round two sets of barycentric weights at nearest-texel boundaries. */
+typedef struct {
+  float s, t, ds, dt;
+} zr_uv_plane;
+
+static inline float zr_window_coord(float pos, int size, bool flip) {
+  float scale = (flip ? -2.0f : 2.0f) / size;
+  float clip = (double)scale * pos + (flip ? 1.0f : -1.0f);
+  return (clip + 1.0) * (0.5 * size);
+}
+
+static inline bool zr_quad_plane(Image im, const zr_vertex *v, zr_uv_plane *uv) {
+  if (!zr_texture_id || zr_space || im.width <= 0 || im.height <= 0) {
+    return false;
+  }
+  int i = v[0].p.y == v[1].p.y ? 0 : 1;
+  const zr_vertex *a = &v[i], *b = &v[i + 1], *c = &v[i + 2], *d = &v[(i + 3) % 4];
+  if (a->p.y != b->p.y || b->p.x != c->p.x || c->p.y != d->p.y || d->p.x != a->p.x ||
+      a->uv.y != b->uv.y || b->uv.x != c->uv.x || c->uv.y != d->uv.y ||
+      d->uv.x != a->uv.x) {
+    return false;
+  }
+  float x = zr_window_coord(b->p.x, im.width, false);
+  float y = zr_window_coord(b->p.y, im.height, true);
+  float width = x - zr_window_coord(a->p.x, im.width, false);
+  float height = zr_window_coord(c->p.y, im.height, true) - y;
+  if (fabs(width * height) < 0.000001f) {
+    return false;
+  }
+  float inverse = 1.0f / (width * height);
+  uv->ds = (b->uv.x - a->uv.x) * (height * inverse);
+  uv->dt = (c->uv.y - b->uv.y) * (width * inverse);
+  uv->s = b->uv.x - uv->ds * (x - 0.5f);
+  uv->t = b->uv.y - uv->dt * (y - 0.5f);
+  return true;
+}
+
+static inline void zr_triangle(Image im, zr_vertex a, zr_vertex b, zr_vertex c,
+                               const zr_uv_plane *plane) {
   float area = zr_cross(a.p, b.p, c.p);
   if (fabs(area) < 0.000001f) {
     return;
@@ -303,8 +343,14 @@ static inline void zr_triangle(Image im, zr_vertex a, zr_vertex b, zr_vertex c) 
         col.a = round(u * a.tint.a + v * b.tint.a + w * c.tint.a);
       }
       if (tex || zr_current_program) {
-        float s = u * a.uv.x + v * b.uv.x + w * c.uv.x,
-              q = u * a.uv.y + v * b.uv.y + w * c.uv.y;
+        float s, q;
+        if (plane) {
+          s = (double)plane->ds * x + plane->s;
+          q = (double)plane->dt * (im.height - 1 - y) + plane->t;
+        } else {
+          s = u * a.uv.x + v * b.uv.x + w * c.uv.x;
+          q = u * a.uv.y + v * b.uv.y + w * c.uv.y;
+        }
         col = zr_current_program ? zr_shade(zr_current_program, tex, s, q, lod, col)
                                  : ColorTint(zr_sample_texture(tex, s, q, lod), col);
       }
@@ -317,9 +363,12 @@ static inline void zr_submit(Image im, const zr_vertex *vertices) {
   if (zr_mode == RL_LINES) {
     zr_line(im, vertices[0], vertices[1]);
   } else {
-    zr_triangle(im, vertices[0], vertices[1], vertices[2]);
+    zr_uv_plane uv;
+    const zr_uv_plane *plane =
+        zr_mode == RL_QUADS && zr_quad_plane(im, vertices, &uv) ? &uv : NULL;
+    zr_triangle(im, vertices[0], vertices[1], vertices[2], plane);
     if (zr_mode == RL_QUADS) {
-      zr_triangle(im, vertices[0], vertices[2], vertices[3]);
+      zr_triangle(im, vertices[0], vertices[2], vertices[3], plane);
     }
   }
 }
@@ -392,7 +441,7 @@ static inline void zr_eye_primitive(Image im, int eye, int first, int second,
     zr_line(im, projected[0], projected[1]);
   } else {
     for (int i = 2; i < count; i++) {
-      zr_triangle(im, projected[0], projected[i - 1], projected[i]);
+      zr_triangle(im, projected[0], projected[i - 1], projected[i], NULL);
     }
   }
 }
