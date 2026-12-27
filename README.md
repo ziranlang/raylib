@@ -48,6 +48,14 @@ separately.
 `LoadModelAnimations` reads IQM v2 animation clips. `UpdateModelAnimationEx`
 blends two clips on a supplied skeleton and applies vertex skinning.
 
+## Custom blending
+
+Call `rlSetBlendFactors` before `BeginBlendMode(BLEND_CUSTOM)` or use
+`rlSetBlendFactorsSeparate` with `BLEND_CUSTOM_SEPARATE` to control RGB and
+alpha independently. The software renderer supports addition, subtraction,
+reverse subtraction, minimum and maximum. The constant color is transparent
+black. `EndBlendMode` restores standard alpha blending.
+
 ## Fragment shaders
 
 `LoadShader(NULL, file)` and `LoadShaderFromMemory(NULL, source)` compile a
@@ -74,7 +82,10 @@ vectors with two to four components (`vec`, `ivec` and `uvec` types).
 width and scalar type. Convert integer inputs to floating point before
 arithmetic, for example `vec3(rgb) / 255.0` for a `uvec3` uniform named `rgb`.
 Use `SetShaderValueMatrix` for a `mat4` multiplied by a `vec4` and
-`SetShaderValueTexture` for an additional `sampler2D`. `UnloadMaterial` owns
+`SetShaderValueTexture` for an additional `sampler2D`. Each shader batch
+binds up to four additional textures in first-use order. Assign a
+`SHADER_UNIFORM_SAMPLER2D` integer to select unit zero for the drawn texture
+or units one through four for those bindings. `UnloadMaterial` owns
 and releases a custom shader assigned to a material. Release a standalone
 shader with `UnloadShader`, even when compilation fails.
 

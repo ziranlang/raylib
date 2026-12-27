@@ -145,6 +145,9 @@ static inline void BeginShaderMode(Shader shader) {
 }
 
 static inline void EndShaderMode(void) {
+  if (zr_current_program) {
+    memset(zr_current_program->textures, 0, sizeof(zr_current_program->textures));
+  }
   zr_current_program = NULL;
 }
 
@@ -187,7 +190,23 @@ static inline zr_register *zr_uniform(Shader shader, int loc, int width) {
 static inline void SetShaderValueV(Shader shader, int locIndex, const void *value,
                                    int uniformType, int count) {
   if (!value || count <= 0 || uniformType < SHADER_UNIFORM_FLOAT ||
-      uniformType > SHADER_UNIFORM_UIVEC4) {
+      uniformType > SHADER_UNIFORM_SAMPLER2D) {
+    return;
+  }
+  if (uniformType == SHADER_UNIFORM_SAMPLER2D) {
+    zr_register *samplers = zr_uniform(shader, locIndex, ZR_SAMPLER);
+    if (!samplers || count > samplers->count) {
+      return;
+    }
+    const int *units = value;
+    for (int i = 0; i < count; i++) {
+      if (units[i] < 0 || units[i] > ZR_TEXTURE_UNITS) {
+        return;
+      }
+    }
+    for (int i = 0; i < count; i++) {
+      samplers[i].unit = units[i];
+    }
     return;
   }
   // raylib groups the four widths of each scalar type consecutively.
@@ -233,7 +252,17 @@ static inline void SetShaderValueMatrix(Shader shader, int locIndex, Matrix mat)
 static inline void SetShaderValueTexture(Shader shader, int locIndex,
                                          Texture2D texture) {
   zr_register *r = zr_uniform(shader, locIndex, ZR_SAMPLER);
-  if (r && zr_find(texture.id)) {
-    r->texture = texture.id;
+  if (!r || !zr_find(texture.id)) {
+    return;
+  }
+  // Unit zero follows the current draw. rlgl reuses an already active
+  // texture, then allocates the next free unit for this batch.
+  zr_program *g = zr_find_program(shader);
+  for (int i = 0; i < ZR_TEXTURE_UNITS; i++) {
+    if (!g->textures[i] || g->textures[i] == texture.id) {
+      g->textures[i] = texture.id;
+      r->unit = i + 1;
+      return;
+    }
   }
 }

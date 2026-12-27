@@ -18,6 +18,7 @@ enum {
   ZR_SAMPLER = 5,
   ZR_MATRIX = 16,
   ZR_REGISTERS = 128,
+  ZR_TEXTURE_UNITS = 4,
   ZR_NAMES = 48
 };
 
@@ -28,7 +29,7 @@ enum { ZR_FLOAT, ZR_SIGNED, ZR_UNSIGNED };
 typedef struct {
   int op, width, arg[4], lane[4], count, scalar;
   bool live;
-  unsigned int texture;
+  int unit;
   float value[16];
 } zr_register;
 
@@ -41,6 +42,7 @@ typedef struct {
 struct zr_program {
   Shader shader;
   struct zr_program *next;
+  unsigned int textures[ZR_TEXTURE_UNITS];
   zr_register reg[ZR_REGISTERS];
   zr_symbol names[ZR_NAMES];
   int used, named, globals, result;
@@ -536,7 +538,7 @@ static inline Color zr_shade(zr_program *g, zr_surface *tex, float u, float v,
     } else if (r->op == ZR_TINT) {
       zr_store_color(out, tint);
     } else if (r->op == ZR_SAMPLE) {
-      zr_surface *surface = a->texture ? zr_find(a->texture) : tex;
+      zr_surface *surface = a->unit ? zr_find(g->textures[a->unit - 1]) : tex;
       Color sample = WHITE;
       if (surface) {
         float s = b->value[0], t = b->value[1];
@@ -546,7 +548,7 @@ static inline Color zr_shade(zr_program *g, zr_surface *tex, float u, float v,
         sample = zr_sample_texture(surface, zr_texture_coord(s, surface->wrap),
                                    zr_texture_coord(t, surface->wrap),
                                    surface == tex ? lod : 0);
-      } else if (a->texture) {
+      } else if (a->unit) {
         return BLANK;
       }
       zr_store_color(out, sample);

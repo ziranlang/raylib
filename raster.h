@@ -74,21 +74,14 @@ static inline void rlSetTexture(unsigned int id) {
   zr_texture_id = id;
 }
 
-static int zr_blend_mode;
-
-static inline void BeginBlendMode(int mode) {
-  if (mode >= BLEND_ALPHA && mode <= BLEND_ALPHA_PREMULTIPLY) {
-    zr_blend_mode = mode;
-  }
-}
-
-static inline void EndBlendMode(void) {
-  zr_blend_mode = BLEND_ALPHA;
-}
-
-static inline unsigned char zr_composite(int source, int destination, int alpha) {
+static inline unsigned char zr_composite(int source, int destination, int alpha,
+                                         int dstAlpha, bool alphaChannel) {
   int value;
   switch (zr_blend_mode) {
+  case BLEND_CUSTOM:
+  case BLEND_CUSTOM_SEPARATE:
+    value = zr_blend_channel(source, destination, alpha, dstAlpha, alphaChannel);
+    break;
   case BLEND_ADDITIVE:
     value = (source * alpha + 127) / 255 + destination;
     break;
@@ -105,7 +98,8 @@ static inline unsigned char zr_composite(int source, int destination, int alpha)
     value = source + (destination * (255 - alpha) + 127) / 255;
     break;
   default:
-    value = (source * alpha + destination * (255 - alpha) + 127) / 255;
+    // The normalized framebuffer rounds each product before addition.
+    value = (source * alpha + 127) / 255 + (destination * (255 - alpha) + 127) / 255;
     break;
   }
   return value > 255 ? 255 : value < 0 ? 0 : value;
@@ -206,10 +200,10 @@ static inline void zr_fragment(Image im, int x, int y, float z, Color c) {
   }
   if (c.a != 255 || zr_blend_mode != BLEND_ALPHA) {
     Color dst = GetImageColor(im, x, y);
-    c.r = zr_composite(c.r, dst.r, c.a);
-    c.g = zr_composite(c.g, dst.g, c.a);
-    c.b = zr_composite(c.b, dst.b, c.a);
-    c.a = zr_composite(c.a, dst.a, c.a);
+    c.r = zr_composite(c.r, dst.r, c.a, dst.a, false);
+    c.g = zr_composite(c.g, dst.g, c.a, dst.a, false);
+    c.b = zr_composite(c.b, dst.b, c.a, dst.a, false);
+    c.a = zr_composite(c.a, dst.a, c.a, dst.a, true);
   }
   if (im.format == 7) {
     ((Color *)im.data)[index] = c;

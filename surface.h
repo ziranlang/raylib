@@ -493,6 +493,9 @@ static inline void CloseWindow(void) {
   zr_camera = false;
   zr_space = false;
   zr_stereo = false;
+  EndBlendMode();
+  zr_custom = (zr_blend_pair){0};
+  zr_separate = (zr_blend_pair){0};
   GESTURES.current = 0;
   zr_touch = (zr_gesture_state){0};
 }

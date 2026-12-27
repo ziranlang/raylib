@@ -268,6 +268,7 @@ static inline Vector2 GetSplinePointCatmullRom(Vector2 a, Vector2 b, Vector2 c,
 #include "timing.h"
 #include "gestures.h"
 #include "movement.h"
+#include "blend.h"
 #include "surface.h"
 #include "raster.h"
 #include "shapes.h"
