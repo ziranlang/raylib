@@ -50,7 +50,7 @@ static inline void ImageResize(Image *im, int w, int h) {
 
 static inline Image LoadImageRaw(const char *path, int width, int height, int format,
                                  int headerSize) {
-  int bytes = GetPixelDataSize(width, height, format), length;
+  int bytes = zr_uncompressed_size(width, height, format), length;
   if (!bytes) {
     return (Image){0};
   }

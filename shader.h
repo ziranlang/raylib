@@ -18,6 +18,13 @@ typedef enum {
   SHADER_UNIFORM_SAMPLER2D
 } ShaderUniformDataType;
 
+typedef enum {
+  SHADER_ATTRIB_FLOAT = 0,
+  SHADER_ATTRIB_VEC2,
+  SHADER_ATTRIB_VEC3,
+  SHADER_ATTRIB_VEC4
+} ShaderAttributeDataType;
+
 static zr_program *zr_programs;
 static unsigned int zr_next_program = 2;
 

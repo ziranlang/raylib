@@ -1214,7 +1214,8 @@ static inline void ImageDrawImagePro(Image *dst, Image src, Rectangle srcRec,
       (src.data == NULL) || (src.width == 0) || (src.height == 0)) {
     return;
   }
-  if (dst->format < 14) {
+  if (dst->format < PIXELFORMAT_COMPRESSED_DXT1_RGB &&
+      src.format < PIXELFORMAT_COMPRESSED_DXT1_RGB) {
     Image srcMod = {0};
     Image *srcPtr = &src;
     bool useSrcMod = false;

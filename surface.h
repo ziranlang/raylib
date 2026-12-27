@@ -105,7 +105,7 @@ static inline TextureCubemap LoadTextureCubemap(Image image, int layout) {
   static const int tall[] = {4, 10, 1, 7, 3, 5};
   static const int wide[] = {6, 4, 1, 9, 5, 7};
   if (!IsImageValid(image) ||
-      !GetPixelDataSize(image.width, image.height, image.format)) {
+      !zr_uncompressed_size(image.width, image.height, image.format)) {
     return (TextureCubemap){0};
   }
   if (layout == CUBEMAP_LAYOUT_AUTO_DETECT) {

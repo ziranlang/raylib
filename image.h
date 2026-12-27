@@ -12,16 +12,57 @@ typedef enum {
   PIXELFORMAT_UNCOMPRESSED_R32G32B32A32,
   PIXELFORMAT_UNCOMPRESSED_R16,
   PIXELFORMAT_UNCOMPRESSED_R16G16B16,
-  PIXELFORMAT_UNCOMPRESSED_R16G16B16A16
+  PIXELFORMAT_UNCOMPRESSED_R16G16B16A16,
+  PIXELFORMAT_COMPRESSED_DXT1_RGB,
+  PIXELFORMAT_COMPRESSED_DXT1_RGBA,
+  PIXELFORMAT_COMPRESSED_DXT3_RGBA,
+  PIXELFORMAT_COMPRESSED_DXT5_RGBA,
+  PIXELFORMAT_COMPRESSED_ETC1_RGB,
+  PIXELFORMAT_COMPRESSED_ETC2_RGB,
+  PIXELFORMAT_COMPRESSED_ETC2_EAC_RGBA,
+  PIXELFORMAT_COMPRESSED_PVRT_RGB,
+  PIXELFORMAT_COMPRESSED_PVRT_RGBA,
+  PIXELFORMAT_COMPRESSED_ASTC_4x4_RGBA,
+  PIXELFORMAT_COMPRESSED_ASTC_8x8_RGBA
 } PixelFormat;
 
-static inline int GetPixelDataSize(int width, int height, int format) {
+// A block-compressed byte count cannot be used as a pixel or row stride.
+static inline int zr_uncompressed_size(int width, int height, int format) {
   static const int sizes[] = {0, 1, 2, 2, 3, 2, 2, 4, 4, 12, 16, 2, 6, 8};
-  if (format < 1 || format > 13 || width <= 0 || height <= 0 ||
-      width > 2147483647 / height / sizes[format]) {
+  if (format < 1 || format >= PIXELFORMAT_COMPRESSED_DXT1_RGB || width <= 0 ||
+      height <= 0 || width > 2147483647 / height / sizes[format]) {
     return 0;
   }
   return width * height * sizes[format];
+}
+
+static inline int GetPixelDataSize(int width, int height, int format) {
+  if (format < PIXELFORMAT_COMPRESSED_DXT1_RGB) {
+    return zr_uncompressed_size(width, height, format);
+  }
+  if (width <= 0 || height <= 0 || format > PIXELFORMAT_COMPRESSED_ASTC_8x8_RGBA) {
+    return 0;
+  }
+  // raylib 6.2 applies its minimum only when both dimensions are below four.
+  // ASTC 8x8 uses the raw two-bit count even at these small mip levels.
+  if (width < 4 && height < 4 && format <= PIXELFORMAT_COMPRESSED_ASTC_4x4_RGBA) {
+    return format <= PIXELFORMAT_COMPRESSED_DXT1_RGBA ? 8 : 16;
+  }
+  long long bytes = (long long)width * height;
+  switch (format) {
+  case PIXELFORMAT_COMPRESSED_DXT1_RGB:
+  case PIXELFORMAT_COMPRESSED_DXT1_RGBA:
+  case PIXELFORMAT_COMPRESSED_ETC1_RGB:
+  case PIXELFORMAT_COMPRESSED_ETC2_RGB:
+  case PIXELFORMAT_COMPRESSED_PVRT_RGB:
+  case PIXELFORMAT_COMPRESSED_PVRT_RGBA:
+    bytes /= 2;
+    break;
+  case PIXELFORMAT_COMPRESSED_ASTC_8x8_RGBA:
+    bytes /= 4;
+    break;
+  }
+  return bytes > 2147483647 ? 0 : (int)bytes;
 }
 
 static inline bool IsImageValid(Image image) {
@@ -78,7 +119,7 @@ static inline void UnloadImageColors(Color *colors) {
 static inline Color GetPixelColor(const void *srcPtr, int format);
 
 static inline Color GetImageColor(Image im, int x, int y) {
-  int step = GetPixelDataSize(1, 1, im.format);
+  int step = zr_uncompressed_size(1, 1, im.format);
   if (!im.data || !step || x < 0 || x >= im.width || y < 0 || y >= im.height) {
     return BLANK;
   }
@@ -104,7 +145,7 @@ static inline Color *LoadImageColors(Image im) {
 }
 
 static inline Image ImageCopy(Image im) {
-  int n = GetPixelDataSize(im.width, im.height, im.format);
+  int n = zr_uncompressed_size(im.width, im.height, im.format);
   int w = im.width, h = im.height;
   for (int i = 1; i < im.mipmaps; i++) {
     if (w <= 1 && h <= 1) {
@@ -112,7 +153,7 @@ static inline Image ImageCopy(Image im) {
     }
     w = w > 1 ? w / 2 : 1;
     h = h > 1 ? h / 2 : 1;
-    int size = GetPixelDataSize(w, h, im.format);
+    int size = zr_uncompressed_size(w, h, im.format);
     if (!size || size > 2147483647 - n) {
       return (Image){0};
     }
@@ -213,7 +254,7 @@ static inline void ImageDrawRectangleLines(Image *image, int x, int y, int w, in
 
 static inline Image ImageFromImage(Image image, Rectangle area) {
   if (!IsImageValid(image) ||
-      !GetPixelDataSize(image.width, image.height, image.format)) {
+      !zr_uncompressed_size(image.width, image.height, image.format)) {
     return (Image){0};
   }
   Rectangle r = GetCollisionRec(area, (Rectangle){0, 0, image.width, image.height});

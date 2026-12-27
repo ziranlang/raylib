@@ -23,7 +23,9 @@ int main(void) {
 The C99 header supports CPU images, texture readback, 2D and 3D primitives,
 camera movement, stereo projections, collision queries, UTF-8, bitmap fonts,
 file callbacks, checksums, seeded random sequences, RIFF/WAVE files and
-recorded input. Mesh generation covers polygons, planes, cubes, heightmaps,
+recorded input. `GetPixelDataSize` also reports compressed DXT, ETC, PVRT and
+ASTC storage sizes. The CPU renderer does not decode those blocks into pixels.
+Mesh generation covers polygons, planes, cubes, heightmaps,
 cubic maps, spheres, hemispheres, cylinders, cones, tori and trefoil knots.
 The parametric surface equations are adapted from `par_shapes` under
 `PAR-SHAPES-LICENSE`.
