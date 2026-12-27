@@ -305,7 +305,7 @@ static inline VrStereoConfig LoadVrStereoConfig(VrDeviceInfo device) {
   float fovy = 2.0f * atan2(device.vScreenSize * 0.5f * distortionScale,
                             device.eyeToScreenDistance);
   float projOffset = 4.0f * lensShift;
-  Matrix proj = zr_MatrixPerspective(fovy, aspect, 0.01, 1000.0);
+  Matrix proj = zr_MatrixPerspective(fovy, aspect, ZR_CULL_NEAR, ZR_CULL_FAR);
   config.projection[0] =
       zr_MatrixMultiply(proj, zr_MatrixTranslate(projOffset, 0.0f, 0.0f));
   config.projection[1] =

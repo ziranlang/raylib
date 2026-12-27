@@ -1,5 +1,9 @@
 /* Adapted from raylib 6.2 by Ramon Santamaria. Altered for header-only C99 and portable
  * ZX storage. See RAYLIB-LICENSE. */
+// Default rlgl clipping distances used by raylib 6.2 for picking and stereo.
+#define ZR_CULL_NEAR 0.05
+#define ZR_CULL_FAR 4000.0
+
 static inline Matrix zr_MatrixIdentity(void);
 static inline Matrix zr_MatrixLookAt(Vector3 eye, Vector3 target, Vector3 up);
 static inline Matrix zr_MatrixMultiply(Matrix left, Matrix right);
@@ -410,13 +414,14 @@ static inline Ray GetScreenToWorldRayEx(Vector2 position, Camera camera, int wid
   Matrix matView = zr_MatrixLookAt(camera.position, camera.target, camera.up);
   Matrix matProj = zr_MatrixIdentity();
   if (camera.projection == CAMERA_PERSPECTIVE) {
-    matProj = zr_MatrixPerspective(camera.fovy * DEG2RAD,
-                                   ((double)width / (double)height), 0.01, 1000.0);
+    matProj =
+        zr_MatrixPerspective(camera.fovy * DEG2RAD, ((double)width / (double)height),
+                             ZR_CULL_NEAR, ZR_CULL_FAR);
   } else if (camera.projection == CAMERA_ORTHOGRAPHIC) {
     double aspect = (double)width / (double)height;
     double top = camera.fovy / 2.0;
     double right = top * aspect;
-    matProj = zr_MatrixOrtho(-right, right, -top, top, 0.01, 1000.0);
+    matProj = zr_MatrixOrtho(-right, right, -top, top, ZR_CULL_NEAR, ZR_CULL_FAR);
   }
   Vector3 nearPoint = zr_Vector3Unproject(
       (Vector3){deviceCoords.x, deviceCoords.y, 0.0f}, matProj, matView);
@@ -456,13 +461,14 @@ static inline Vector2 GetWorldToScreenEx(Vector3 position, Camera camera, int wi
                                          int height) {
   Matrix matProj = zr_MatrixIdentity();
   if (camera.projection == CAMERA_PERSPECTIVE) {
-    matProj = zr_MatrixPerspective(camera.fovy * DEG2RAD,
-                                   ((double)width / (double)height), 0.01, 1000.0);
+    matProj =
+        zr_MatrixPerspective(camera.fovy * DEG2RAD, ((double)width / (double)height),
+                             ZR_CULL_NEAR, ZR_CULL_FAR);
   } else if (camera.projection == CAMERA_ORTHOGRAPHIC) {
     double aspect = (double)width / (double)height;
     double top = camera.fovy / 2.0;
     double right = top * aspect;
-    matProj = zr_MatrixOrtho(-right, right, -top, top, 0.01, 1000.0);
+    matProj = zr_MatrixOrtho(-right, right, -top, top, ZR_CULL_NEAR, ZR_CULL_FAR);
   }
   Matrix matView = zr_MatrixLookAt(camera.position, camera.target, camera.up);
   Quaternion worldPos = {position.x, position.y, position.z, 1.0f};
