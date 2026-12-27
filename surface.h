@@ -4,7 +4,7 @@ typedef struct zr_surface {
   unsigned int id;
   Image pixels;
   bool target;
-  int filter, wrap;
+  int filter, wrap, anisotropy;
   float *depth;
   struct zr_surface *next;
 } zr_surface;
@@ -155,6 +155,10 @@ static inline void SetTextureFilter(Texture2D texture, int filter) {
   zr_surface *s = zr_find(texture.id);
   if (s && filter >= TEXTURE_FILTER_POINT && filter <= TEXTURE_FILTER_TRILINEAR) {
     s->filter = filter;
+  } else if (s && filter >= TEXTURE_FILTER_ANISOTROPIC_4X &&
+             filter <= TEXTURE_FILTER_ANISOTROPIC_16X) {
+    // Like rlgl, keep the magnification and mip filters independent.
+    s->anisotropy = 4 << (filter - TEXTURE_FILTER_ANISOTROPIC_4X);
   }
 }
 

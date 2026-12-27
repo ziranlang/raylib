@@ -523,7 +523,7 @@ static inline float zr_texture_coord(float t, int wrap) {
 }
 
 static inline Color zr_shade(zr_program *g, zr_surface *tex, float u, float v,
-                             float lod, Color tint) {
+                             const zr_footprint *fp, Color tint) {
   for (int i = 1; i < g->used; i++) {
     zr_register *r = &g->reg[i];
     if (!r->live || r->op == ZR_UNIFORM || r->op == ZR_CONSTANT) {
@@ -547,7 +547,7 @@ static inline Color zr_shade(zr_program *g, zr_surface *tex, float u, float v,
         }
         sample = zr_sample_texture(surface, zr_texture_coord(s, surface->wrap),
                                    zr_texture_coord(t, surface->wrap),
-                                   surface == tex ? lod : 0);
+                                   surface == tex ? fp : NULL);
       } else if (a->unit) {
         return BLANK;
       }

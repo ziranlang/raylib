@@ -156,7 +156,7 @@ static inline Image zr_next_level(Image im) {
   return im;
 }
 
-static inline Color zr_sample_texture(zr_surface *tex, float s, float t, float lod) {
+static inline Color zr_sample_lod(zr_surface *tex, float s, float t, float lod) {
   Image im = tex->pixels;
   bool linear = tex->filter == TEXTURE_FILTER_TRILINEAR;
   if (!linear) {
@@ -174,11 +174,64 @@ static inline Color zr_sample_texture(zr_surface *tex, float s, float t, float l
   return zr_filter_lerp(a, b, lod);
 }
 
+typedef struct {
+  float lod, ds, dt;
+  int taps;
+} zr_footprint;
+
+// The eigenvectors of the texture-coordinate gradient times its transpose
+// give the axes of one screen pixel in texel space. Select a mip level from
+// the short axis and spread samples along the long axis, up to the limit.
+static inline zr_footprint zr_texture_footprint(zr_surface *tex, float sx, float tx,
+                                                float sy, float ty) {
+  zr_footprint fp = {0};
+  float rho = fmax(hypot(sx, tx), hypot(sy, ty));
+  if (tex->anisotropy > 1 && rho > 1) {
+    double a = (double)sx * sx + (double)sy * sy, b = (double)sx * tx + (double)sy * ty,
+           c = (double)tx * tx + (double)ty * ty;
+    double high = (a + c + hypot(a - c, 2 * b)) * 0.5;
+    double major = sqrt(high);
+    double minor = fabs((double)sx * ty - (double)sy * tx) / major;
+    rho = fmax(1.0, fmax(minor, major / tex->anisotropy));
+    if (major > rho && isfinite(major)) {
+      fp.taps = fmin(tex->anisotropy, ceil(major / rho));
+      double u = a >= c ? high - c : b, v = a >= c ? b : high - a;
+      double length = hypot(u, v);
+      if (length > 0) {
+        fp.ds = u * major / (length * tex->pixels.width * fp.taps);
+        fp.dt = v * major / (length * tex->pixels.height * fp.taps);
+      }
+    }
+  }
+  if (rho > 1) {
+    fp.lod = log(rho) / log(2.0);
+  }
+  return fp;
+}
+
+static inline Color zr_sample_texture(zr_surface *tex, float s, float t,
+                                      const zr_footprint *fp) {
+  if (!fp || fp->taps <= 1) {
+    return zr_sample_lod(tex, s, t, fp ? fp->lod : 0);
+  }
+  int n = fp->taps, r = n / 2, g = n / 2, b = n / 2, a = n / 2;
+  for (int i = 0; i < n; i++) {
+    float offset = i - 0.5f * (n - 1);
+    Color sample =
+        zr_sample_lod(tex, s + offset * fp->ds, t + offset * fp->dt, fp->lod);
+    r += sample.r;
+    g += sample.g;
+    b += sample.b;
+    a += sample.a;
+  }
+  return (Color){r / n, g / n, b / n, a / n};
+}
+
 static int zr_eye;
 typedef struct zr_program zr_program;
 static zr_program *zr_current_program;
 static inline Color zr_shade(zr_program *g, zr_surface *tex, float u, float v,
-                             float lod, Color tint);
+                             const zr_footprint *fp, Color tint);
 
 static inline void zr_fragment(Image im, int x, int y, float z, Color c) {
   if (x < 0 || y < 0 || x >= im.width || y >= im.height || !im.data) {
@@ -231,8 +284,8 @@ static inline void zr_line(Image im, zr_vertex a, zr_vertex b) {
     Color col = ColorLerp(a.tint, b.tint, t);
     if (zr_current_program) {
       col = zr_shade(zr_current_program, zr_find(zr_texture_id),
-                     a.uv.x + t * (b.uv.x - a.uv.x), a.uv.y + t * (b.uv.y - a.uv.y), 0,
-                     col);
+                     a.uv.x + t * (b.uv.x - a.uv.x), a.uv.y + t * (b.uv.y - a.uv.y),
+                     NULL, col);
     }
     zr_fragment(im, x, y, a.z + t * (b.z - a.z), col);
   }
@@ -301,20 +354,17 @@ static inline void zr_triangle(Image im, zr_vertex a, zr_vertex b, zr_vertex c,
   int y0 = fmax(0, floor(fmin(a.p.y, fmin(b.p.y, c.p.y)))),
       y1 = fmin(im.height, ceil(fmax(a.p.y, fmax(b.p.y, c.p.y))));
   zr_surface *tex = zr_find(zr_texture_id);
-  float lod = 0;
-  if (tex && tex->pixels.mipmaps > 1) {
+  zr_footprint fp = {0};
+  if (tex && (tex->pixels.mipmaps > 1 || tex->anisotropy > 1)) {
     float su = (b.uv.x - a.uv.x) * tex->pixels.width,
           sv = (c.uv.x - a.uv.x) * tex->pixels.width;
     float tu = (b.uv.y - a.uv.y) * tex->pixels.height,
           tv = (c.uv.y - a.uv.y) * tex->pixels.height;
     float bx = b.p.x - a.p.x, by = b.p.y - a.p.y, cx = c.p.x - a.p.x,
           cy = c.p.y - a.p.y;
-    float rho = fmax(hypot(su * cy - sv * by, tu * cy - tv * by),
-                     hypot(sv * bx - su * cx, tv * bx - tu * cx)) /
-                area;
-    if (rho > 1) {
-      lod = log(rho) / log(2.0);
-    }
+    fp = zr_texture_footprint(tex, (su * cy - sv * by) / area,
+                              (tu * cy - tv * by) / area, (sv * bx - su * cx) / area,
+                              (tv * bx - tu * cx) / area);
   }
   bool solid = ColorIsEqual(a.tint, b.tint) && ColorIsEqual(a.tint, c.tint);
   for (int y = y0; y < y1; y++) {
@@ -345,8 +395,8 @@ static inline void zr_triangle(Image im, zr_vertex a, zr_vertex b, zr_vertex c,
           s = u * a.uv.x + v * b.uv.x + w * c.uv.x;
           q = u * a.uv.y + v * b.uv.y + w * c.uv.y;
         }
-        col = zr_current_program ? zr_shade(zr_current_program, tex, s, q, lod, col)
-                                 : ColorTint(zr_sample_texture(tex, s, q, lod), col);
+        col = zr_current_program ? zr_shade(zr_current_program, tex, s, q, &fp, col)
+                                 : ColorTint(zr_sample_texture(tex, s, q, &fp), col);
       }
       zr_fragment(im, x, y, u * a.z + v * b.z + w * c.z, col);
     }

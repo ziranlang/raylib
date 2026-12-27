@@ -55,6 +55,15 @@ parents and the bone count live on `model.skeleton`.
 `LoadModelAnimations` reads IQM v2 animation clips. `UpdateModelAnimationEx`
 blends two clips on a supplied skeleton and applies vertex skinning.
 
+## Texture filtering
+
+`SetTextureFilter` accepts 4×, 8× and 16× anisotropy. The CPU renderer derives
+the texture footprint from each triangle, chooses a mip level from the short
+axis and averages samples along the long axis. It reuses the point, bilinear
+or trilinear sampler and wrap mode for each sample. Use `GenTextureMipmaps`
+and select `TEXTURE_FILTER_TRILINEAR` before setting the anisotropy limit for
+smooth transitions between levels. Sampling patterns can vary across GPUs.
+
 ## Custom blending
 
 Call `rlSetBlendFactors` before `BeginBlendMode(BLEND_CUSTOM)` or use
