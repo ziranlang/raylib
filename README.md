@@ -68,8 +68,11 @@ if (IsShaderValid(swap)) {
 UnloadShader(swap);
 ```
 
-Use `GetShaderLocation` and `SetShaderValue` for float and `vec2` through
-`vec4` uniforms. `SetShaderValueV` writes consecutive elements of an array.
+Use `GetShaderLocation` and `SetShaderValue` for `float`, `int`, `uint` and
+vectors with two to four components (`vec`, `ivec` and `uvec` types).
+`SetShaderValueV` writes consecutive elements of an array. Match the declared
+width and scalar type. Convert integer inputs to floating point before
+arithmetic, for example `vec3(rgb) / 255.0` for a `uvec3` uniform named `rgb`.
 Use `SetShaderValueMatrix` for a `mat4` multiplied by a `vec4` and
 `SetShaderValueTexture` for an additional `sampler2D`. `UnloadMaterial` owns
 and releases a custom shader assigned to a material. Release a standalone
@@ -79,7 +82,7 @@ The fragment stage accepts initialized local values followed by one `vec4`
 output assignment. It supports arithmetic, constant array indices, vector
 constructors, channel selection, `texture`, `mix`, `dot` and `clamp`. Limits
 are 48 names, 63 characters per name, 127 registers and 24 nested expressions.
-Custom vertex stages, integer uniforms, branches, loops and user functions
+Custom vertex stages, integer arithmetic, branches, loops and user functions
 are unsupported. Check `IsShaderValid` before drawing.
 
 `ImageDrawTextPro` rotates a tinted text image around the requested origin,

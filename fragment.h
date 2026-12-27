@@ -21,8 +21,12 @@ enum {
   ZR_NAMES = 48
 };
 
+/* Integer inputs are only consumed by explicit floating-point constructors.
+ * This keeps integer arithmetic out of the floating-point evaluator. */
+enum { ZR_FLOAT, ZR_SIGNED, ZR_UNSIGNED };
+
 typedef struct {
-  int op, width, arg[4], lane[4], count;
+  int op, width, arg[4], lane[4], count, scalar;
   bool live;
   unsigned int texture;
   float value[16];
@@ -209,6 +213,11 @@ static inline int zr_call(zr_parser *p, const char *name, int depth) {
   } else {
     return 0;
   }
+  for (int i = 0; i < n; i++) {
+    if (op != ZR_PACK && g->reg[args[i]].scalar != ZR_FLOAT) {
+      return 0;
+    }
+  }
   int id = zr_emit(g, op, width);
   if (!id) {
     return 0;
@@ -227,7 +236,7 @@ static inline int zr_primary(zr_parser *p, int depth) {
   }
   if (zr_accept(p, "-")) {
     int a = zr_expression(p, 3, depth + 1);
-    if (!a || g->reg[a].width > 4) {
+    if (!a || g->reg[a].width > 4 || g->reg[a].scalar != ZR_FLOAT) {
       return 0;
     }
     int id = zr_emit(g, ZR_NEGATE, g->reg[a].width);
@@ -291,6 +300,7 @@ static inline int zr_primary(zr_parser *p, int depth) {
     }
     int id = zr_emit(g, ZR_SWIZZLE, 1);
     if (id) {
+      g->reg[id].scalar = g->reg[sym->first].scalar;
       g->reg[id].arg[0] = sym->first;
       g->reg[id].lane[0] = index;
     }
@@ -323,6 +333,7 @@ static inline int zr_expression(zr_parser *p, int precedence, int depth) {
       }
       r->lane[i] = q - letters;
     }
+    r->scalar = g->reg[lhs].scalar;
     r->arg[0] = lhs;
     lhs = id;
   }
@@ -335,7 +346,7 @@ static inline int zr_expression(zr_parser *p, int precedence, int depth) {
     }
     p->source++;
     int rhs = zr_expression(p, level, depth + 1);
-    if (!rhs) {
+    if (!rhs || g->reg[lhs].scalar != ZR_FLOAT || g->reg[rhs].scalar != ZR_FLOAT) {
       return 0;
     }
     int a = g->reg[lhs].width, b = g->reg[rhs].width;
@@ -377,7 +388,15 @@ static inline bool zr_compile_fragment(zr_program *g, const char *source) {
     }
     int width = zr_vector_width(type), op = ZR_UNIFORM, count = 1;
     bool array = false;
+    int scalar = ZR_FLOAT;
     if (uniform) {
+      if (!strcmp(type, "int") || !strcmp(type, "uint")) {
+        scalar = type[0] == 'i' ? ZR_SIGNED : ZR_UNSIGNED;
+        width = 1;
+      } else if ((type[0] == 'i' || type[0] == 'u') && type[1] == 'v') {
+        scalar = type[0] == 'i' ? ZR_SIGNED : ZR_UNSIGNED;
+        width = zr_vector_width(type + 1);
+      }
       if (!strcmp(type, "sampler2D")) {
         width = ZR_SAMPLER;
       }
@@ -415,6 +434,7 @@ static inline bool zr_compile_fragment(zr_program *g, const char *source) {
       if (!id) {
         return false;
       }
+      g->reg[id].scalar = scalar;
       g->reg[id].count = count - i;
     }
   }
@@ -432,7 +452,8 @@ static inline bool zr_compile_fragment(zr_program *g, const char *source) {
       return false;
     }
     int id = zr_expression(p, 0, 0);
-    if (!id || zr_vector_width(type) != g->reg[id].width || !zr_accept(p, ";") ||
+    if (!id || g->reg[id].scalar != ZR_FLOAT ||
+        zr_vector_width(type) != g->reg[id].width || !zr_accept(p, ";") ||
         !zr_declare(g, name, id, 1)) {
       return false;
     }
@@ -441,8 +462,8 @@ static inline bool zr_compile_fragment(zr_program *g, const char *source) {
     return false;
   }
   g->result = zr_expression(p, 0, 0);
-  if (!g->result || g->reg[g->result].width != 4 || !zr_accept(p, ";") ||
-      !zr_accept(p, "}")) {
+  if (!g->result || g->reg[g->result].scalar != ZR_FLOAT ||
+      g->reg[g->result].width != 4 || !zr_accept(p, ";") || !zr_accept(p, "}")) {
     return false;
   }
   zr_space_comments(p);

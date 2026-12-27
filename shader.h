@@ -118,7 +118,7 @@ static inline Shader LoadShaderFromMemory(const char *vsCode, const char *fsCode
   locs[SHADER_LOC_MAP_NORMAL] = zr_custom_location(g->shader, "texture2", false);
   int diffuse = zr_custom_location(g->shader, "colDiffuse", false);
   locs[SHADER_LOC_COLOR_DIFFUSE] = diffuse;
-  if (diffuse > 0 && g->reg[diffuse].width == 4) {
+  if (diffuse > 0 && g->reg[diffuse].width == 4 && g->reg[diffuse].scalar == ZR_FLOAT) {
     zr_store_color(g->reg[diffuse].value, WHITE);
   }
   return g->shader;
@@ -186,18 +186,29 @@ static inline zr_register *zr_uniform(Shader shader, int loc, int width) {
 
 static inline void SetShaderValueV(Shader shader, int locIndex, const void *value,
                                    int uniformType, int count) {
-  if (!value || uniformType < SHADER_UNIFORM_FLOAT ||
-      uniformType > SHADER_UNIFORM_VEC4) {
+  if (!value || count <= 0 || uniformType < SHADER_UNIFORM_FLOAT ||
+      uniformType > SHADER_UNIFORM_UIVEC4) {
     return;
   }
-  int width = uniformType + 1;
+  // raylib groups the four widths of each scalar type consecutively.
+  int width = uniformType % 4 + 1;
+  int scalar = uniformType >= SHADER_UNIFORM_UINT  ? ZR_UNSIGNED
+               : uniformType >= SHADER_UNIFORM_INT ? ZR_SIGNED
+                                                   : ZR_FLOAT;
   zr_register *r = zr_uniform(shader, locIndex, width);
-  if (!r || count > r->count) {
+  if (!r || scalar != r->scalar || count > r->count) {
     return;
   }
   for (int i = 0; i < count; i++) {
     for (int j = 0; j < width; j++) {
-      r[i].value[j] = ((const float *)value)[i * width + j];
+      int k = i * width + j;
+      if (scalar == ZR_SIGNED) {
+        r[i].value[j] = (float)((const int *)value)[k];
+      } else if (scalar == ZR_UNSIGNED) {
+        r[i].value[j] = (float)((const unsigned int *)value)[k];
+      } else {
+        r[i].value[j] = ((const float *)value)[k];
+      }
     }
   }
 }
