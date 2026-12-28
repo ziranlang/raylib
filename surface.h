@@ -536,6 +536,7 @@ static inline void CloseWindow(void) {
   free(zr_clipboard_text);
   zr_clipboard_text = NULL;
   if (zr_host_window) {
+    zr_held_event.waiting = false;
     zr_clear_pending_drop();
     UnloadDroppedFiles(zr_dropped);
     zr_window_command("close", 0, 0);

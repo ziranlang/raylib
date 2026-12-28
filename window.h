@@ -494,19 +494,71 @@ static inline void zr_drop_event(int phase, zx_value value) {
   }
 }
 
+/* An event kept for the next frame. */
+static struct {
+  bool waiting;
+  int kind, x, y;
+} zr_held_event;
+
+/* A program looks at the buttons and keys once a frame. When a press and its
+ * release arrive together, the release has to wait, or the click is lost. The
+ * pointer waits as well, so that a click is seen where it happened. */
+static inline bool zr_event_waits(int kind, int x, int y, bool clicked) {
+  if (kind == 5) {
+    return clicked && (x != CORE.Input.Mouse.currentPosition.x ||
+                       y != CORE.Input.Mouse.currentPosition.y);
+  }
+  if (kind == 6 && x >= 0 && x < 8) {
+    int button = x == 1 ? 2 : x == 2 ? 1 : x;
+    int now = CORE.Input.Mouse.currentButtonState[button];
+    if (now == y) {
+      return false;
+    }
+    /* Give a drag its last position while the button is still down. */
+    return now != CORE.Input.Mouse.previousButtonState[button] ||
+           (now && (CORE.Input.Mouse.currentPosition.x !=
+                        CORE.Input.Mouse.previousPosition.x ||
+                    CORE.Input.Mouse.currentPosition.y !=
+                        CORE.Input.Mouse.previousPosition.y));
+  }
+  if (kind == 7) {
+    int key = zr_usage_key(x);
+    if (key > 0 && key < 512) {
+      bool now = CORE.Input.Keyboard.currentKeyState[key] != 0;
+      return now != (CORE.Input.Keyboard.previousKeyState[key] != 0) && now != (y != 0);
+    }
+  }
+  return false;
+}
+
 static inline void zr_poll_window(void) {
   if (!zr_host_window) {
     return;
   }
+  bool clicked = false;
   bool wait = CORE.Window.eventWaiting ||
               (IsWindowMinimized() && !IsWindowState(FLAG_WINDOW_ALWAYS_RUN));
   for (int i = 0; i < 1024; i++) {
-    zx_value event = zr_window_query("event", wait && i == 0, 0);
-    if (!zxv_is_array(event)) {
-      break;
+    bool held = zr_held_event.waiting;
+    int kind = zr_held_event.kind, x = zr_held_event.x, y = zr_held_event.y;
+    zx_value event =
+        held ? zx_undefined() : zr_window_query("event", wait && i == 0, 0);
+    zr_held_event.waiting = false;
+    if (!held) {
+      if (!zxv_is_array(event)) {
+        break;
+      }
+      kind = zr_window_number(zx_get(event, 0));
+      x = zr_window_number(zx_get(event, 1));
+      y = zr_window_number(zx_get(event, 2));
+      if (zr_event_waits(kind, x, y, clicked)) {
+        zr_held_event.waiting = true;
+        zr_held_event.kind = kind;
+        zr_held_event.x = x;
+        zr_held_event.y = y;
+        break;
+      }
     }
-    int kind = zr_window_number(zx_get(event, 0)),
-        x = zr_window_number(zx_get(event, 1)), y = zr_window_number(zx_get(event, 2));
     if (kind == 1) {
       CORE.Window.shouldClose = true;
     } else if (kind == 2 && x > 0 && y > 0 &&
@@ -526,6 +578,7 @@ static inline void zr_poll_window(void) {
       CORE.Input.Mouse.currentPosition = (Vector2){x, y};
     } else if (kind == 6 && x >= 0 && x < 8) {
       CORE.Input.Mouse.currentButtonState[x == 1 ? 2 : x == 2 ? 1 : x] = y;
+      clicked = true;
     } else if (kind == 7) {
       int key = zr_usage_key(x);
       if (key > 0 && key < 512) {
