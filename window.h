@@ -82,9 +82,7 @@ static inline void zr_window_pixels(const char *operation, Image image) {
   }
 }
 
-static inline void SwapScreenBuffer(void) {
-  zr_window_pixels("present", zr_screen);
-}
+static inline void SwapScreenBuffer(void);
 
 static inline void SetWindowIcon(Image icon) {
   zr_window_pixels("icon", icon);
@@ -509,6 +507,7 @@ static inline void zr_poll_window(void) {
       Image next = GenImageColor(x, y, BLACK);
       if (next.data) {
         zr_reset_screen_depth();
+        zr_remote_stop();
         zr_replace_image(&zr_screen, next);
         CORE.Window.resizedLastFrame = true;
       }

@@ -123,8 +123,10 @@ no allocation to free.
 
 ZX applications use `InitWindow` to create a window on Linux or a canvas in
 an active browser document. `EndDrawing` presents the software framebuffer
-and polls input. Use `SwapScreenBuffer` for explicit presentation. The Linux
-provider needs SDL2, X11 and XRandR. In a browser, yield to the event loop
+and polls input. Use `SwapScreenBuffer` for explicit presentation. On Linux
+the window service draws 2D primitives in native code with the same pixels.
+Shaders, mipmaps, depth tests and 3D draw in the portable rasterizer until the
+next `ClearBackground`. The Linux provider needs SDL2, X11 and XRandR. In a browser, yield to the event loop
 between frames. A synchronous loop prevents keyboard and pointer events from
 arriving. Browser positions are canvas offsets in the page. Pointer lock is
 asynchronous and requires activation. Browser display names and enumeration

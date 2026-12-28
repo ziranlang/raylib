@@ -1,0 +1,232 @@
+/* Draw into the window through its host when that is possible. The host keeps
+ * the textures and the canvas, and runs the same arithmetic as raster.h in
+ * native code. A frame moves to the host at ClearBackground. A feature that the
+ * host lacks brings the pixels back, and drawing goes on here until the next
+ * clear. Headless and browser programs always draw here. */
+#if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+enum { ZR_STATE_WORDS = 15, ZR_REMOTE_WORDS = 65536 };
+
+static int *zr_words;
+static int zr_word_count;
+static int zr_sent_state[15];
+static bool zr_remote, zr_state_sent;
+/* Whether the host draws: 0 is unknown, 1 yes and -1 no. */
+static int zr_host_draws;
+
+static inline zx_value zr_bytes(const void *data, int size) {
+  return zxv_bytes_from(data, (unsigned int)size);
+}
+
+static inline bool zr_run(bool show) {
+  int count = zr_word_count;
+  zr_word_count = 0;
+  if (!count && !show) {
+    return true;
+  }
+  return zx_truth(zr_window_request("drawRun", show, 0, zr_bytes(zr_words, count * 4)));
+}
+
+static inline void zr_remote_stop(void) {
+  zr_remote = false;
+  zr_state_sent = false;
+  zr_word_count = 0;
+}
+
+static inline void zr_remote_close(void) {
+  zr_remote_stop();
+  zr_host_draws = 0;
+  free(zr_words);
+  zr_words = NULL;
+}
+
+/* Bring the canvas back so that zr_screen is current again. */
+static inline void zr_screen_local(void) {
+  if (!zr_remote) {
+    return;
+  }
+  zr_run(false);
+  zx_value reply = zr_window_query("drawPixels", 0, 0);
+  int size = zr_screen.width * zr_screen.height * 4;
+  if (zxv_is_string(reply) && zx_length(reply) == size) {
+    char *pixels = zxv_utf8(reply);
+    if (pixels) {
+      memcpy(zr_screen.data, pixels, size);
+    }
+    free(pixels);
+  }
+  zr_remote_stop();
+}
+
+/* Run draws that used the old pixels before they change. */
+static inline void zr_texture_changes(zr_surface *s) {
+  if (s->sent) {
+    if (zr_remote) {
+      zr_run(false);
+    }
+    s->sent = false;
+  }
+}
+
+static inline void zr_texture_closes(zr_surface *s) {
+  bool sent = s->sent;
+  zr_texture_changes(s);
+  if (sent && zr_host_window) {
+    zr_state_sent = false;
+    zr_window_request("drawTexture", (int)s->id, 0, zx_null());
+  }
+}
+
+static inline int *zr_reserve(int count) {
+  if (zr_word_count + count > ZR_REMOTE_WORDS) {
+    zr_run(false);
+  }
+  int *at = zr_words + zr_word_count;
+  zr_word_count += count;
+  return at;
+}
+
+static inline bool zr_remote_clear(Color c) {
+  if (!zr_host_window || zr_active || zr_clipping || zr_screen.format != 7 ||
+      zr_host_draws < 0) {
+    return false;
+  }
+  if (!zr_words) {
+    zr_words = malloc(ZR_REMOTE_WORDS * sizeof(int));
+    if (!zr_words) {
+      return false;
+    }
+  }
+  if (!zr_remote) {
+    zr_remote_stop();
+  }
+  int *at = zr_reserve(4);
+  at[0] = 1;
+  memcpy(&at[1], &c, 4);
+  at[2] = zr_screen.width;
+  at[3] = zr_screen.height;
+  if (!zr_host_draws) {
+    zr_host_draws = zr_run(false) ? 1 : -1;
+  }
+  zr_remote = zr_host_draws > 0;
+  return zr_remote;
+}
+
+static inline bool zr_send_texture(zr_surface *s) {
+  if (s->sent) {
+    return true;
+  }
+  Image im = s->pixels;
+  int count = im.width * im.height;
+  Color *plain = NULL;
+  if (im.format != 7) {
+    plain = malloc(count * sizeof(Color));
+    if (!plain) {
+      return false;
+    }
+    for (int i = 0; i < count; i++) {
+      plain[i] = GetImageColor(im, i % im.width, i / im.width);
+    }
+  }
+  s->sent = zx_truth(zr_window_request("drawTexture", (int)s->id, im.width,
+                                       zr_bytes(plain ? plain : im.data, count * 4)));
+  zr_state_sent = false;
+  free(plain);
+  return s->sent;
+}
+
+static inline bool zr_remote_state(zr_surface *tex) {
+  int w[ZR_STATE_WORDS] = {0};
+  if (tex) {
+    w[0] = (int)tex->id;
+    w[2] = tex->filter != TEXTURE_FILTER_POINT;
+    w[3] = tex->wrap;
+    w[4] = tex->target;
+  }
+  w[1] = zr_blend_mode;
+  if (zr_blend_mode >= BLEND_CUSTOM) {
+    zr_blend_rule c = zr_blending.rgb, a = zr_blending.alpha;
+    w[5] = c.src | c.dst << 16;
+    w[6] = c.equation | a.equation << 16;
+    w[7] = a.src | a.dst << 16;
+  }
+  if (zr_clipping) {
+    w[8] = 1;
+    memcpy(&w[9], &zr_clip, sizeof(zr_clip));
+  }
+  if (zr_state_sent && !memcmp(w, zr_sent_state, sizeof(w))) {
+    return true;
+  }
+  int *at = zr_reserve(1 + ZR_STATE_WORDS);
+  at[0] = 2;
+  memcpy(at + 1, w, sizeof(w));
+  memcpy(zr_sent_state, w, sizeof(w));
+  zr_state_sent = true;
+  return true;
+}
+
+/* Record one line, triangle or quad for the window. */
+static inline bool zr_remote_submit(const zr_vertex *vertices) {
+  if (!zr_remote || zr_active) {
+    return false;
+  }
+  zr_surface *tex = zr_mode == RL_LINES ? NULL : zr_find(zr_texture_id);
+  if (zr_current_program || zr_depth_test || zr_space || zr_stereo ||
+      (tex &&
+       (tex->pixels.mipmaps > 1 || tex->anisotropy > 1 || !zr_send_texture(tex)))) {
+    zr_screen_local();
+    return false;
+  }
+  zr_remote_state(tex);
+  int *at = zr_reserve(1 + 5 * zr_mode);
+  at[0] = 3 | zr_mode << 8;
+  at++;
+  for (int i = 0; i < zr_mode; i++) {
+    float *f = (float *)at;
+    f[0] = vertices[i].p.x;
+    f[1] = vertices[i].p.y;
+    f[2] = vertices[i].uv.x;
+    f[3] = vertices[i].uv.y;
+    memcpy(&at[4], &vertices[i].tint, 4);
+    at += 5;
+  }
+  return true;
+}
+
+static inline void SwapScreenBuffer(void) {
+  if (zr_remote) {
+    zr_run(true);
+  } else if (zr_host_draws > 0 && zr_screen.format == 7) {
+    zr_window_request("drawCanvas", zr_screen.width, zr_screen.height,
+                      zr_bytes(zr_screen.data, zr_screen.width * zr_screen.height * 4));
+  } else {
+    zr_window_pixels("present", zr_screen);
+  }
+}
+#else
+static inline void zr_remote_stop(void) {
+}
+
+static inline void zr_remote_close(void) {
+}
+
+static inline void zr_screen_local(void) {
+}
+
+static inline void zr_texture_changes(zr_surface *s) {
+  (void)s;
+}
+
+static inline void zr_texture_closes(zr_surface *s) {
+  (void)s;
+}
+
+static inline bool zr_remote_clear(Color c) {
+  (void)c;
+  return false;
+}
+
+static inline bool zr_remote_submit(const zr_vertex *vertices) {
+  (void)vertices;
+  return false;
+}
+#endif

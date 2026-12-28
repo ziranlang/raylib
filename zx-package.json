@@ -49,6 +49,7 @@
       "automation.h",
       "painting.h",
       "raster.h",
+      "remote.h",
       "shapes.h",
       "surface.h",
       "window.h",

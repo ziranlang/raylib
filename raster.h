@@ -429,7 +429,12 @@ static inline void zr_triangle(Image im, zr_vertex a, zr_vertex b, zr_vertex c,
   }
 }
 
+#include "remote.h"
+
 static inline void zr_submit(Image im, const zr_vertex *vertices) {
+  if (zr_remote_submit(vertices)) {
+    return;
+  }
   if (zr_mode == RL_LINES) {
     zr_line(im, vertices[0], vertices[1]);
   } else {
@@ -517,6 +522,9 @@ static inline void zr_eye_primitive(Image im, int eye, int first, int second,
 }
 
 static inline void zr_submit_stereo(Image im) {
+  if (!zr_active) {
+    zr_screen_local();
+  }
   for (int eye = 0; eye < 2; eye++) {
     zr_eye = eye;
     zr_eye_primitive(im, eye, 0, 1, zr_mode == RL_LINES ? -1 : 2);

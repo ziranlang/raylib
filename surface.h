@@ -3,13 +3,22 @@
 typedef struct zr_surface {
   unsigned int id;
   Image pixels;
-  bool target;
+  bool target, sent;
   int filter, wrap, anisotropy;
   float *depth;
   struct zr_surface *next;
 } zr_surface;
 
 static zr_surface *zr_surfaces, *zr_active;
+
+/* The host may draw the window. See remote.h. */
+static inline void zr_remote_stop(void);
+static inline void zr_remote_close(void);
+static inline void zr_screen_local(void);
+static inline void zr_texture_changes(zr_surface *s);
+static inline void zr_texture_closes(zr_surface *s);
+static inline bool zr_remote_clear(Color c);
+
 static unsigned int zr_next_id = 2;
 static Image zr_screen;
 static Rectangle zr_clip;
@@ -192,6 +201,7 @@ static inline void GenTextureMipmaps(Texture2D *texture) {
   if (!s) {
     return;
   }
+  zr_texture_changes(s);
   ImageMipmaps(&s->pixels);
   texture->mipmaps = s->pixels.mipmaps;
 }
@@ -208,6 +218,7 @@ static inline void UnloadTexture(Texture2D t) {
       if (zr_active == s) {
         zr_active = NULL;
       }
+      zr_texture_closes(s);
       *p = s->next;
       UnloadImage(s->pixels);
       free(s->depth);
@@ -272,6 +283,7 @@ static inline void UpdateTextureRec(Texture2D t, Rectangle rec, const void *p) {
   if (x < 0 || y < 0 || w < 1 || h < 1 || w > im.width - x || h > im.height - y) {
     return;
   }
+  zr_texture_changes(s);
   for (int j = 0; j < h; j++) {
     int row = s->target ? im.height - y - j - 1 : y + j;
     memcpy((unsigned char *)im.data + (row * im.width + x) * step,
@@ -286,6 +298,7 @@ static inline void UpdateTexture(Texture2D t, const void *pixels) {
 static inline void BeginTextureMode(RenderTexture2D r) {
   zr_surface *s = zr_find(r.texture.id);
   if (s && s->target) {
+    zr_texture_changes(s);
     zr_active = s;
   }
 }
@@ -346,9 +359,14 @@ static inline void EndMode3D(void) {
 
 static inline void ClearBackground(Color c) {
   Image im = zr_canvas();
-  if (!zr_clipping && im.format == 7) {
+  if (zr_remote_clear(c)) {
+    /* The host holds this canvas. */
+  } else if (!zr_clipping && im.format == 7) {
     ImageClearBackground(&im, c);
   } else {
+    if (!zr_active) {
+      zr_screen_local();
+    }
     for (int y = 0; y < im.height; y++) {
       for (int x = 0; x < im.width; x++) {
         if (!zr_clipping || CheckCollisionPointRec((Vector2){x, y}, zr_clip)) {
@@ -443,6 +461,7 @@ static inline void SetWindowSize(int width, int height) {
   }
 #endif
   zr_reset_screen_depth();
+  zr_remote_stop();
   zr_replace_image(&zr_screen, next);
   CORE.Window.resizedLastFrame = true;
 }
@@ -499,6 +518,10 @@ static inline void CloseWindow(void) {
     zr_clear_pending_drop();
     UnloadDroppedFiles(zr_dropped);
     zr_window_command("close", 0, 0);
+    zr_remote_close();
+    for (zr_surface *s = zr_surfaces; s; s = s->next) {
+      s->sent = false;
+    }
     zr_host_window = false;
   }
 #endif
@@ -526,6 +549,7 @@ static inline void CloseWindow(void) {
 }
 
 static inline Image LoadImageFromScreen(void) {
+  zr_screen_local();
   return ImageCopy(zr_screen);
 }
 
