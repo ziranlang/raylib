@@ -9,7 +9,7 @@ enum { ZR_STATE_WORDS = 15, ZR_REMOTE_WORDS = 65536 };
 static int *zr_words;
 static int zr_word_count;
 static int zr_sent_state[15];
-static bool zr_remote, zr_state_sent;
+static bool zr_remote, zr_state_sent, zr_gpu_open;
 /* Whether the host draws: 0 is unknown, 1 yes and -1 no. */
 static int zr_host_draws;
 
@@ -27,6 +27,7 @@ static inline bool zr_run(bool show) {
 }
 
 static inline void zr_remote_stop(void) {
+  zr_gpu_open = false;
   zr_remote = false;
   zr_state_sent = false;
   zr_word_count = 0;
@@ -44,6 +45,7 @@ static inline void zr_screen_local(void) {
   if (!zr_remote) {
     return;
   }
+  zr_gpu_close();
   zr_run(false);
   zx_value reply = zr_window_query("drawPixels", 0, 0);
   int size = zr_screen.width * zr_screen.height * 4;
@@ -76,6 +78,13 @@ static inline void zr_texture_closes(zr_surface *s) {
   }
 }
 
+static inline bool zr_words_ready(void) {
+  if (!zr_words) {
+    zr_words = malloc(ZR_REMOTE_WORDS * sizeof(int));
+  }
+  return zr_words != NULL;
+}
+
 static inline int *zr_reserve(int count) {
   if (zr_word_count + count > ZR_REMOTE_WORDS) {
     zr_run(false);
@@ -85,16 +94,21 @@ static inline int *zr_reserve(int count) {
   return at;
 }
 
+/* End the 3D pass, which lays it over the canvas. */
+static inline void zr_gpu_close(void) {
+  if (zr_gpu_open) {
+    zr_reserve(1)[0] = 5;
+    zr_gpu_open = false;
+  }
+}
+
 static inline bool zr_remote_clear(Color c) {
   if (!zr_host_window || zr_active || zr_clipping || zr_screen.format != 7 ||
       zr_host_draws < 0) {
     return false;
   }
-  if (!zr_words) {
-    zr_words = malloc(ZR_REMOTE_WORDS * sizeof(int));
-    if (!zr_words) {
-      return false;
-    }
+  if (!zr_words_ready()) {
+    return false;
   }
   if (!zr_remote) {
     zr_remote_stop();
@@ -176,6 +190,7 @@ static inline bool zr_remote_submit(const zr_vertex *vertices) {
     zr_screen_local();
     return false;
   }
+  zr_gpu_close();
   zr_remote_state(tex);
   int *at = zr_reserve(1 + 5 * zr_mode);
   at[0] = 3 | zr_mode << 8;
@@ -194,6 +209,7 @@ static inline bool zr_remote_submit(const zr_vertex *vertices) {
 
 static inline void SwapScreenBuffer(void) {
   if (zr_remote) {
+    zr_gpu_close();
     zr_run(true);
   } else if (zr_host_draws > 0 && zr_screen.format == 7) {
     zr_window_request("drawCanvas", zr_screen.width, zr_screen.height,
@@ -210,6 +226,9 @@ static inline void zr_remote_close(void) {
 }
 
 static inline void zr_screen_local(void) {
+}
+
+static inline void zr_gpu_close(void) {
 }
 
 static inline void zr_texture_changes(zr_surface *s) {

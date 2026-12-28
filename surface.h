@@ -18,11 +18,13 @@ static inline void zr_screen_local(void);
 static inline void zr_texture_changes(zr_surface *s);
 static inline void zr_texture_closes(zr_surface *s);
 static inline bool zr_remote_clear(Color c);
+static inline void zr_gpu_close(void);
 
 static unsigned int zr_next_id = 2;
 static Image zr_screen;
 static Rectangle zr_clip;
 static bool zr_clipping, zr_camera, zr_space, zr_depth_test;
+static bool zr_no_cull, zr_no_depth_write;
 static float *zr_screen_depth;
 
 static inline void zr_reset_screen_depth(void) {
@@ -36,6 +38,22 @@ static inline void rlEnableDepthTest(void) {
 
 static inline void rlDisableDepthTest(void) {
   zr_depth_test = false;
+}
+
+static inline void rlEnableBackfaceCulling(void) {
+  zr_no_cull = false;
+}
+
+static inline void rlDisableBackfaceCulling(void) {
+  zr_no_cull = true;
+}
+
+static inline void rlEnableDepthMask(void) {
+  zr_no_depth_write = false;
+}
+
+static inline void rlDisableDepthMask(void) {
+  zr_no_depth_write = true;
 }
 
 static Camera2D zr_view;
@@ -353,6 +371,7 @@ static inline void BeginMode3D(Camera3D camera) {
 }
 
 static inline void EndMode3D(void) {
+  zr_gpu_close();
   zr_space = false;
   rlDisableDepthTest();
 }
@@ -507,10 +526,12 @@ static inline void InitWindow(int width, int height, const char *title) {
 
 static inline void zr_close_default_font(void);
 static inline void zr_close_shaders(void);
+static inline void zr_gpu_close_programs(void);
 
 static inline void CloseWindow(void) {
 #if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
   zr_clear_mappings();
+  zr_gpu_close_programs();
   zr_x11_window = 0;
   free(zr_clipboard_text);
   zr_clipboard_text = NULL;

@@ -114,11 +114,17 @@ typedef struct zr_mesh_storage {
   unsigned int id;
   Mesh mesh;
   int sizes[9];
+  bool sent;
   struct zr_mesh_storage *next;
 } zr_mesh_storage;
 
 static zr_mesh_storage *zr_mesh_buffers;
 static unsigned int zr_buffer_serial;
+
+static inline void zr_gpu_mesh_changes(zr_mesh_storage *p);
+static inline void zr_gpu_mesh_closes(zr_mesh_storage *p);
+static inline bool zr_gpu_mesh(zr_mesh_storage *p, Material material, Matrix transform,
+                               Color tint);
 
 static inline zr_mesh_storage *zr_find_mesh(unsigned int id) {
   for (zr_mesh_storage *p = zr_mesh_buffers; p; p = p->next) {
@@ -135,6 +141,7 @@ static inline void zr_dispose_mesh(unsigned int id) {
     zr_mesh_storage *p = *link;
     if (p->id == id) {
       *link = p->next;
+      zr_gpu_mesh_closes(p);
       zr_free_mesh_arrays(p->mesh);
       free(p);
       return;
@@ -277,6 +284,7 @@ static inline void UpdateMeshBuffer(Mesh mesh, int index, const void *data,
       offset > p->sizes[index] - dataSize) {
     return;
   }
+  zr_gpu_mesh_changes(p);
   memcpy((unsigned char *)zr_mesh_attr(p->mesh, index) + offset, data, dataSize);
 }
 
@@ -486,6 +494,7 @@ static inline void zr_draw_mesh(Mesh mesh, Material material, Matrix transform,
   zr_program *previous = zr_current_program;
   zr_program *program = zr_find_program(material.shader);
   if (material.shader.id != ZR_TEXTURE_PROGRAM && !program) {
+    zr_gpu_mesh(storage, material, transform, base);
     return;
   }
   zr_current_program = program;
@@ -513,7 +522,7 @@ static inline void zr_draw_mesh(Mesh mesh, Material material, Matrix transform,
       Vector3 view = zr_Vector3Subtract(
           zr_view3.position,
           zr_view3.projection == CAMERA_ORTHOGRAPHIC ? zr_view3.target : v[0]);
-      if (zr_Vector3DotProduct(normal, view) <= 0) {
+      if (!zr_no_cull && zr_Vector3DotProduct(normal, view) <= 0) {
         continue;
       }
     }

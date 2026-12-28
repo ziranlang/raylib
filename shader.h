@@ -55,7 +55,12 @@ static inline zr_program *zr_find_program(Shader shader) {
   return NULL;
 }
 
+#include "gpu.h"
+
 static inline int zr_custom_location(Shader shader, const char *name, bool attribute) {
+  if (zr_gpu_find(shader)) {
+    return zr_gpu_location(shader, name, attribute);
+  }
   zr_program *g = zr_find_program(shader);
   if (!g || !name) {
     return -1;
@@ -101,6 +106,12 @@ static inline Shader LoadShaderFromMemory(const char *vsCode, const char *fsCode
   if (!vsCode && !fsCode) {
     return zr_texture_shader();
   }
+  if (vsCode) {
+    Shader shader = zr_gpu_load(vsCode, fsCode);
+    if (shader.id) {
+      return shader;
+    }
+  }
   int *locs = malloc(32 * sizeof(int));
   if (!locs) {
     return (Shader){0};
@@ -111,6 +122,11 @@ static inline Shader LoadShaderFromMemory(const char *vsCode, const char *fsCode
   zr_program *g = vsCode ? NULL : calloc(1, sizeof(zr_program));
   if (!g || !zr_compile_fragment(g, fsCode)) {
     free(g);
+    Shader shader = vsCode ? (Shader){0} : zr_gpu_load(NULL, fsCode);
+    if (shader.id) {
+      free(locs);
+      return shader;
+    }
     TraceLog(LOG_WARNING, "Unsupported or invalid fragment shader");
     /* raylib returns an allocated all-minus-one table for a failed program. */
     return (Shader){0, locs};
@@ -146,14 +162,13 @@ static inline Shader LoadShader(const char *vsFileName, const char *fsFileName) 
   if (!vsFileName && !fsFileName) {
     return zr_texture_shader();
   }
-  if (vsFileName || !fsFileName) {
-    return (Shader){0};
+  char *vertex = vsFileName ? LoadFileText(vsFileName) : NULL;
+  char *source = fsFileName ? LoadFileText(fsFileName) : NULL;
+  Shader shader = {0};
+  if ((!vsFileName || vertex) && (!fsFileName || source)) {
+    shader = LoadShaderFromMemory(vertex, source);
   }
-  char *source = LoadFileText(fsFileName);
-  if (!source) {
-    return (Shader){0};
-  }
-  Shader shader = LoadShaderFromMemory(NULL, source);
+  UnloadFileText(vertex);
   UnloadFileText(source);
   return shader;
 }
@@ -172,6 +187,9 @@ static inline void EndShaderMode(void) {
 static inline void UnloadShader(Shader shader) {
   if (!shader.id) {
     free(shader.locs);
+    return;
+  }
+  if (zr_gpu_unload(shader)) {
     return;
   }
   zr_program **link = &zr_programs;
@@ -211,6 +229,10 @@ static inline void SetShaderValueV(Shader shader, int locIndex, const void *valu
                                    int uniformType, int count) {
   if (!value || count <= 0 || uniformType < SHADER_UNIFORM_FLOAT ||
       uniformType > SHADER_UNIFORM_SAMPLER2D) {
+    return;
+  }
+  if (zr_gpu_find(shader)) {
+    zr_gpu_value(shader, locIndex, value, uniformType, count);
     return;
   }
   if (uniformType == SHADER_UNIFORM_SAMPLER2D) {
@@ -258,6 +280,10 @@ static inline void SetShaderValue(Shader shader, int locIndex, const void *value
 }
 
 static inline void SetShaderValueMatrix(Shader shader, int locIndex, Matrix mat) {
+  if (zr_gpu_find(shader)) {
+    zr_gpu_matrix(shader, locIndex, mat);
+    return;
+  }
   zr_register *r = zr_uniform(shader, locIndex, ZR_MATRIX);
   if (r) {
     float rows[16] = {mat.m0, mat.m4,  mat.m8,  mat.m12, mat.m1,  mat.m5,

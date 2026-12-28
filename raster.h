@@ -275,7 +275,9 @@ static inline void zr_fragment(Image im, int x, int y, float z, Color c) {
     if (z > depth[index]) {
       return;
     }
-    depth[index] = z;
+    if (!zr_no_depth_write) {
+      depth[index] = z;
+    }
   }
   if (c.a != 255 || zr_blend_mode != BLEND_ALPHA) {
     Color dst = GetImageColor(im, x, y);

@@ -50,6 +50,7 @@
       "painting.h",
       "raster.h",
       "remote.h",
+      "gpu.h",
       "shapes.h",
       "surface.h",
       "window.h",

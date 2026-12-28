@@ -35,6 +35,15 @@ static inline double GetTime(void) {
  * owns user callbacks, so a device thread must never invoke them directly. */
 static void (*zr_pump_audio)(void);
 
+/* The window host sleeps for a ZX program. It returns at once without a window. */
+#if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+static inline void zr_window_sleep(double seconds);
+#else
+static inline void zr_window_sleep(double seconds) {
+  (void)seconds;
+}
+#endif
+
 static inline void WaitTime(double seconds) {
   if (seconds <= 0) {
     return;
@@ -51,6 +60,8 @@ static inline void WaitTime(double seconds) {
     timeout.tv_sec = (long)seconds;
     timeout.tv_usec = (long)((seconds - timeout.tv_sec) * 1000000.0);
     select(0, NULL, NULL, NULL, &timeout);
+#else
+    zr_window_sleep(zr_pump_audio && seconds > 0.005 ? 0.005 : seconds);
 #endif
     seconds = deadline - zr_seconds();
   }

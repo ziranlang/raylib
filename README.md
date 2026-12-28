@@ -72,6 +72,17 @@ alpha independently. The software renderer supports addition, subtraction,
 reverse subtraction, minimum and maximum. The constant color is transparent
 black. `EndBlendMode` restores standard alpha blending.
 
+## Vertex shaders
+
+`LoadShader` and `LoadShaderFromMemory` compile a program with a vertex shader
+on the GPU of a Linux X11 window. Use it as a material's shader. `DrawMesh`
+between `BeginMode3D` and `EndMode3D` then draws on the GPU, and the finished
+pass is laid over the canvas, so 2D drawing before and after it keeps its order.
+The attributes are `vertexPosition`, `vertexTexCoord`, `vertexNormal` and
+`vertexColor`. raylib sets `mvp`, `matModel`, `colDiffuse` and `texture0`. A
+fragment shader outside the subset below is compiled this way too. In browsers
+and headless programs loading fails, and `IsShaderValid` returns false.
+
 ## Fragment shaders
 
 `LoadShader(NULL, file)` and `LoadShaderFromMemory(NULL, source)` compile a
@@ -185,7 +196,7 @@ asks the window manager to minimize the client. Poll events before checking
 change the canvas layout within the page. `ToggleFullscreen` and
 `ToggleBorderlessWindowed` both require user activation in browsers. Yield
 and poll input to observe the granted mode or an exit. The browser controls
-screen resolution. Only Linux supports display mode changes. GPU shaders remain unsupported.
+screen resolution. Only Linux supports display mode changes. 
 
 The immediate renderer reuses its C99 fragment and render-target depth buffers
 for `rlEnableDepthTest` and `rlDisableDepthTest`. As in the zlib-licensed raylib

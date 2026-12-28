@@ -21,6 +21,13 @@ static inline zx_value zr_window_query(const char *operation, int x, int y) {
   return zr_window_request(operation, x, y, zx_null());
 }
 
+static inline void zr_window_sleep(double seconds) {
+  if (zr_host_window && seconds >= 0.001) {
+    zr_window_request("sleep", seconds < 1 ? (int)(seconds * 1000) : 1000, 0,
+                      zx_null());
+  }
+}
+
 static inline bool zr_window_command(const char *operation, int x, int y) {
   return zx_truth(zr_window_query(operation, x, y));
 }
