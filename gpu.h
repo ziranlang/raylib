@@ -44,8 +44,10 @@ static inline int zr_gpu_location(Shader shader, const char *name, bool attribut
       return i;
     }
   }
+  char padded[32] = {0};
+  memcpy(padded, name, size);
   if (g->used == 64 || !zx_truth(zr_window_request("gpuName", (int)shader.id, 0,
-                                                   zr_bytes(name, size)))) {
+                                                   zr_bytes(padded, sizeof(padded))))) {
     return -1;
   }
   strcpy(g->names[g->used], name);
@@ -71,7 +73,7 @@ static inline Shader zr_gpu_load(const char *vsCode, const char *fsCode) {
   size_t first = strlen(vsCode) + 1, second = strlen(fsCode);
   int *locs = malloc(32 * sizeof(int));
   zr_gpu_program *g = calloc(1, sizeof(zr_gpu_program));
-  char *source = malloc(first + second);
+  char *source = malloc(first + second + 1);
   if (!locs || !g || !source) {
     free(locs);
     free(g);
@@ -80,9 +82,10 @@ static inline Shader zr_gpu_load(const char *vsCode, const char *fsCode) {
   }
   memcpy(source, vsCode, first);
   memcpy(source + first, fsCode, second);
+  source[first + second] = '\n';
   int id = (int)zr_next_program;
-  zx_value reply =
-      zr_window_request("gpuProgram", id, 0, zr_bytes(source, (int)(first + second)));
+  zx_value reply = zr_window_request("gpuProgram", id, 0,
+                                     zr_bytes(source, (int)(first + second + 1)));
   free(source);
   if (zxv_is_string(reply) || !zx_truth(reply)) {
     if (zxv_is_string(reply)) {

@@ -13,8 +13,10 @@ static bool zr_remote, zr_state_sent, zr_gpu_open;
 /* Whether the host draws: 0 is unknown, 1 yes and -1 no. */
 static int zr_host_draws;
 
+/* An even number of bytes for the host, as text units. Only one engine can make byte
+ * strings, and a page could not run a program that contains them. */
 static inline zx_value zr_bytes(const void *data, int size) {
-  return zxv_bytes_from(data, (unsigned int)size);
+  return zxv_units_from(data, (unsigned int)size / 2);
 }
 
 static inline bool zr_run(bool show) {
