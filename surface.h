@@ -13,7 +13,22 @@ static zr_surface *zr_surfaces, *zr_active;
 static unsigned int zr_next_id = 2;
 static Image zr_screen;
 static Rectangle zr_clip;
-static bool zr_clipping, zr_camera, zr_space;
+static bool zr_clipping, zr_camera, zr_space, zr_depth_test;
+static float *zr_screen_depth;
+
+static inline void zr_reset_screen_depth(void) {
+  free(zr_screen_depth);
+  zr_screen_depth = NULL;
+}
+
+static inline void rlEnableDepthTest(void) {
+  zr_depth_test = true;
+}
+
+static inline void rlDisableDepthTest(void) {
+  zr_depth_test = false;
+}
+
 static Camera2D zr_view;
 static Camera3D zr_view3;
 static int zr_log_level = LOG_INFO;
@@ -321,10 +336,12 @@ static inline void EndVrStereoMode(void) {
 static inline void BeginMode3D(Camera3D camera) {
   zr_view3 = camera;
   zr_space = true;
+  rlEnableDepthTest();
 }
 
 static inline void EndMode3D(void) {
   zr_space = false;
+  rlDisableDepthTest();
 }
 
 static inline void ClearBackground(Color c) {
@@ -342,9 +359,10 @@ static inline void ClearBackground(Color c) {
       }
     }
   }
-  if (zr_active) {
+  float *depth = zr_active ? zr_active->depth : zr_screen_depth;
+  if (depth) {
     for (int i = 0; i < im.width * im.height; i++) {
-      zr_active->depth[i] = 1e30f;
+      depth[i] = 1e30f;
     }
   }
 }
@@ -424,6 +442,7 @@ static inline void SetWindowSize(int width, int height) {
     return;
   }
 #endif
+  zr_reset_screen_depth();
   zr_replace_image(&zr_screen, next);
   CORE.Window.resizedLastFrame = true;
 }
@@ -490,12 +509,14 @@ static inline void CloseWindow(void) {
     t.id = zr_surfaces->id;
     UnloadTexture(t);
   }
+  zr_reset_screen_depth();
   UnloadImage(zr_screen);
   zr_screen = (Image){0};
   memset(&CORE, 0, sizeof(CORE));
   zr_clipping = false;
   zr_camera = false;
   zr_space = false;
+  rlDisableDepthTest();
   zr_stereo = false;
   EndBlendMode();
   zr_custom = (zr_blend_pair){0};
@@ -572,6 +593,7 @@ static inline void BeginDrawing(void) {
   CORE.Time.previous = CORE.Time.current;
   zr_camera = false;
   zr_space = false;
+  rlDisableDepthTest();
   zr_active = NULL;
 }
 

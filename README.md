@@ -185,6 +185,13 @@ change the canvas layout within the page. `ToggleFullscreen` and
 and poll input to observe the granted mode or an exit. The browser controls
 screen resolution. Only Linux supports display mode changes. GPU shaders remain unsupported.
 
+The immediate renderer reuses its C99 fragment and render-target depth buffers
+for `rlEnableDepthTest` and `rlDisableDepthTest`. As in the zlib-licensed raylib
+`rlgl.h` implementation, equal depths pass. In 2D, positive Z is nearer.
+`ClearBackground` resets depth. The screen allocates depth on first use.
+`rlDrawRenderBatchActive` ends the current batch since complete primitives
+are already drawn on submission. No GPU library is required.
+
 For a headless build, define `ZIRAN_RAYLIB_OFFSCREEN` before including
 `<raylib.h>` to omit the host window service. Set `FLAG_WINDOW_HIDDEN` with
 `SetConfigFlags` before `InitWindow` for offscreen rendering. This also works

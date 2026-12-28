@@ -47,6 +47,12 @@ static inline void rlRotatef(float degrees, float x, float y, float z) {
       zr_MatrixRotate((Vector3){x, y, z}, degrees * DEG2RAD), rlGetMatrixTransform());
 }
 
+/* Complete primitives are submitted immediately in rlVertex3f. As with an
+   rlgl batch boundary, incomplete vertices cannot enter the next batch. */
+static inline void rlDrawRenderBatchActive(void) {
+  zr_count = 0;
+}
+
 static inline void rlBegin(int mode) {
   zr_count = 0;
   zr_mode = mode;
@@ -245,11 +251,31 @@ static inline void zr_fragment(Image im, int x, int y, float z, Color c) {
     return;
   }
   int index = y * im.width + x;
-  if (zr_space && zr_active) {
-    if (z < 0 || z >= zr_active->depth[index]) {
+  if (zr_depth_test) {
+    if (!zr_active && !zr_screen_depth) {
+      size_t count = (size_t)im.width * im.height;
+      zr_screen_depth = malloc(count * sizeof(float));
+      if (!zr_screen_depth) {
+        rlDisableDepthTest();
+        TraceLog(LOG_ERROR, "Cannot allocate the screen depth buffer");
+        return;
+      }
+      for (size_t i = 0; i < count; i++) {
+        zr_screen_depth[i] = 1e30f;
+      }
+    }
+    float *depth = zr_active ? zr_active->depth : zr_screen_depth;
+    /* In the default orthographic view positive Z points toward the viewer.
+       Camera and stereo projections already supply increasing distance. */
+    if (!zr_space && !zr_stereo) {
+      z = -z;
+    } else if (z < 0) {
       return;
     }
-    zr_active->depth[index] = z;
+    if (z > depth[index]) {
+      return;
+    }
+    depth[index] = z;
   }
   if (c.a != 255 || zr_blend_mode != BLEND_ALPHA) {
     Color dst = GetImageColor(im, x, y);

@@ -508,6 +508,7 @@ static inline void zr_poll_window(void) {
                (x != zr_screen.width || y != zr_screen.height)) {
       Image next = GenImageColor(x, y, BLACK);
       if (next.data) {
+        zr_reset_screen_depth();
         zr_replace_image(&zr_screen, next);
         CORE.Window.resizedLastFrame = true;
       }
