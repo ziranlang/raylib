@@ -4,12 +4,12 @@
   "license": "BSD-3-Clause AND Zlib AND MIT",
   "description": "C99 raylib geometry, software rendering, images, text, input, audio and data processing for ZX.",
   "dependencies": {
-    "ziran/audio": "bb70003190134c6e6c0de1f19e1d9ec80b677082",
+    "ziran/audio": "f62de72721df890b11d1ab642ed57f89dc9ba45c",
     "ziran/bytes": "c4f58ca2c8ae17dc8f2f0b802d8868a25685c79c",
     "ziran/crypto": "58897e6a95d7dbe372ddc97b9a02170c311575b6",
-    "ziran/host": "cc1d499b406c095fafbc3ff20e8d17abf5744ffb",
-    "ziran/raster": "5a5130bc83d24f26c793113d5cdca8f0efc2e7f1",
-    "ziran/zip": "c6a8ad2fa9f6772aaa6b978f3afd94ac51d32594"
+    "ziran/host": "9d621c28cb9c98ca2af3d7250399dc6f9e99ffa4",
+    "ziran/raster": "85bddc9c1111537b18dde0f5b2f47301686d4d5a",
+    "ziran/zip": "d5a89b69d3c5272bacddb72267d7e553dde79782"
   },
   "entries": {
     "raylib": {
