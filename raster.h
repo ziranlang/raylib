@@ -433,8 +433,86 @@ static inline void zr_triangle(Image im, zr_vertex a, zr_vertex b, zr_vertex c,
 
 #include "remote.h"
 
+static inline unsigned char zr_weighted_byte(unsigned char value,
+                                             unsigned char weight) {
+  // Exact round(value * weight / 255) with intermediates below 65536.
+  unsigned short product = value * weight + 128;
+  return (product + (product >> 8)) >> 8;
+}
+
+static inline Color zr_over(Color src, Color dst, unsigned char inverse) {
+  return (Color){src.r + zr_weighted_byte(dst.r, inverse),
+                 src.g + zr_weighted_byte(dst.g, inverse),
+                 src.b + zr_weighted_byte(dst.b, inverse),
+                 src.a + zr_weighted_byte(dst.a, inverse)};
+}
+
+static inline void zr_alpha_span(Color *row, int width, Color src,
+                                 unsigned char inverse) {
+  int x = 0;
+  // Use full groups of four pixels and a scalar tail without crossing a row.
+  for (; x <= width - 4; x += 4) {
+    for (int i = 0; i < 4; i++) {
+      row[x + i] = zr_over(src, row[x + i], inverse);
+    }
+  }
+  for (; x < width; x++) {
+    row[x] = zr_over(src, row[x], inverse);
+  }
+}
+
+/* The default white shape texture has no surface. For uniform axis-aligned
+ * quads, cover each pixel center once without traversing both triangles. */
+static inline bool zr_solid_rectangle(Image im, const zr_vertex *v) {
+  if (zr_texture_id != 1 || zr_current_program || zr_depth_test || zr_space ||
+      zr_stereo || zr_blend_mode != BLEND_ALPHA || !im.data ||
+      im.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
+    return false;
+  }
+  Vector2 a = v[0].p, b = v[1].p, c = v[2].p, d = v[3].p;
+  Color color = v[0].tint;
+  if (a.x != b.x || b.y != c.y || c.x != d.x || d.y != a.y ||
+      !(a.x < c.x && a.y < c.y) || (c.x - a.x) * (c.y - a.y) < 0.000001f ||
+      !ColorIsEqual(color, v[1].tint) || !ColorIsEqual(color, v[2].tint) ||
+      !ColorIsEqual(color, v[3].tint)) {
+    return false;
+  }
+  if (!color.a) {
+    return true;
+  }
+  double left = fmax(0, ceil(a.x - 0.5)), top = fmax(0, ceil(a.y - 0.5));
+  double right = fmin(im.width, ceil(c.x - 0.5)),
+         bottom = fmin(im.height, ceil(c.y - 0.5));
+  if (zr_clipping) {
+    left = fmax(left, zr_clip.x);
+    top = fmax(top, zr_clip.y);
+    right = fmin(right, zr_clip.x + zr_clip.width);
+    bottom = fmin(bottom, zr_clip.y + zr_clip.height);
+  }
+  if (left >= right || top >= bottom) {
+    return true;
+  }
+  int width = (int)right - (int)left;
+  // As in zr_composite, round the two products independently, including alpha.
+  unsigned alpha = color.a, inverse = 255 - alpha;
+  Color src = {(color.r * alpha + 127) / 255, (color.g * alpha + 127) / 255,
+               (color.b * alpha + 127) / 255, (alpha * alpha + 127) / 255};
+  for (int y = (int)top; y < (int)bottom; y++) {
+    Color *row = (Color *)im.data + y * im.width + (int)left;
+    if (alpha == 255) {
+      for (int x = 0; x < width; x++) {
+        row[x] = color;
+      }
+    } else {
+      zr_alpha_span(row, width, src, inverse);
+    }
+  }
+  return true;
+}
+
 static inline void zr_submit(Image im, const zr_vertex *vertices) {
-  if (zr_remote_submit(vertices)) {
+  if (zr_remote_submit(vertices) ||
+      (zr_mode == RL_QUADS && zr_solid_rectangle(im, vertices))) {
     return;
   }
   if (zr_mode == RL_LINES) {
