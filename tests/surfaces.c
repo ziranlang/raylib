@@ -5,9 +5,57 @@
 
 static Texture2D textures[2051];
 
+static bool check_updates(void) {
+  Image im = GenImageColor(3, 4, BLACK);
+  Texture2D texture = LoadTextureFromImage(im);
+  UnloadImage(im);
+  Color rows[] = {RED, BLUE, GREEN, PINK, BLACK, WHITE};
+  UpdateTextureRec(texture, (Rectangle){0, 1, 3, 2}, rows);
+  UpdateTextureRec(texture, (Rectangle){1, 1, 1, 2}, rows);
+  im = LoadImageFromTexture(texture);
+  UnloadTexture(texture);
+  Color expected[] = {BLACK, BLACK, BLACK, RED,   RED,   GREEN,
+                      PINK,  BLUE,  WHITE, BLACK, BLACK, BLACK};
+  bool ok = im.data && !memcmp(im.data, expected, sizeof expected);
+  UnloadImage(im);
+  return ok;
+}
+
+static bool check_fills(void) {
+  Color colors[] = {BLANK, WHITE, {93, 93, 93, 93}, {10, 50, 80, 10}, BLACK};
+  for (int i = 0; i < 5; i++) {
+    Image im = GenImageColor(73, 11, colors[i]);
+    if (!im.data) {
+      return false;
+    }
+    for (int j = 0; j < im.width * im.height; j++) {
+      if (!ColorIsEqual(((Color *)im.data)[j], colors[i])) {
+        UnloadImage(im);
+        return false;
+      }
+    }
+    UnloadImage(im);
+  }
+  double start = GetTime();
+  for (int i = 0; i < 16; i++) {
+    Color color = i % 2 ? BLANK : WHITE;
+    Image im = GenImageColor(640, 800, color);
+    bool valid = im.data && ColorIsEqual(GetImageColor(im, 639, 799), color);
+    UnloadImage(im);
+    if (!valid) {
+      return false;
+    }
+  }
+  printf("16 uniform 640x800 images in %.3f s\n", GetTime() - start);
+  return true;
+}
+
 int main(void) {
   SetConfigFlags(FLAG_WINDOW_HIDDEN);
   InitWindow(8, 8, "textures");
+  if (!check_fills() || !check_updates()) {
+    return 6;
+  }
   int count = sizeof textures / sizeof textures[0];
   for (int i = 0; i < count; i++) {
     Image image = GenImageColor(1, 1, (Color){i & 255, i >> 8, 0, 255});

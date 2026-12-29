@@ -311,6 +311,10 @@ static inline void UpdateTextureRec(Texture2D t, Rectangle rec, const void *p) {
     return;
   }
   zr_texture_changes(s);
+  if (!s->target && w == im.width) {
+    memcpy((unsigned char *)im.data + y * w * step, p, w * h * step);
+    return;
+  }
   for (int j = 0; j < h; j++) {
     int row = s->target ? im.height - y - j - 1 : y + j;
     memcpy((unsigned char *)im.data + (row * im.width + x) * step,

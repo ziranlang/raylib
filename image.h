@@ -83,8 +83,12 @@ static inline Image GenImageColor(int w, int h, Color color) {
   if (!pixels) {
     return (Image){0};
   }
-  for (int i = 0; i < w * h; i++) {
-    pixels[i] = color;
+  if (color.r == color.g && color.g == color.b && color.b == color.a) {
+    memset(pixels, color.r, size);
+  } else {
+    for (int i = 0; i < w * h; i++) {
+      pixels[i] = color;
+    }
   }
   return (Image){pixels, w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
 }
