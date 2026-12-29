@@ -254,15 +254,17 @@ static inline bool zr_remote_submit(const zr_vertex *vertices) {
   zr_remote_state(tex);
   int *at = zr_reserve(1 + 5 * zr_mode);
   at[0] = 3 | zr_mode << 8;
-  at++;
-  for (int i = 0; i < zr_mode; i++) {
-    float *f = (float *)at;
-    f[0] = vertices[i].p.x;
-    f[1] = vertices[i].p.y;
-    f[2] = vertices[i].uv.x;
-    f[3] = vertices[i].uv.y;
-    memcpy(&at[4], &vertices[i].tint, 4);
-    at += 5;
+  /* The window consumes the first five words of each vertex. Leave the
+   * local depth component behind and preserve the original float bits. */
+  if (zr_mode == RL_QUADS) {
+    memcpy(at + 1, vertices, 5 * sizeof(int));
+    memcpy(at + 6, vertices + 1, 5 * sizeof(int));
+    memcpy(at + 11, vertices + 2, 5 * sizeof(int));
+    memcpy(at + 16, vertices + 3, 5 * sizeof(int));
+  } else {
+    for (int i = 0; i < zr_mode; i++) {
+      memcpy(at + 1 + i * 5, vertices + i, 5 * sizeof(int));
+    }
   }
   return true;
 }
