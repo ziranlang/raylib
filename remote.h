@@ -61,14 +61,40 @@ static inline void zr_screen_local(void) {
   zr_remote_stop();
 }
 
-/* Run draws that used the old pixels before they change. */
-static inline void zr_texture_changes(zr_surface *s) {
-  if (s->sent) {
-    if (zr_remote) {
-      zr_run(false);
-    }
-    s->sent = false;
+/* Pending draws still need the old host pixels. Merge successive edits until
+ * the texture is sampled again, so hidden textures need no transfers. */
+static inline void zr_texture_dirty(zr_surface *s, int x, int y, int w, int h) {
+  if (!s->sent) {
+    return;
   }
+  if (zr_remote && !s->dirty_w) {
+    zr_run(false);
+  }
+  if (s->dirty_w) {
+    int right = x + w, bottom = y + h;
+    if (right < s->dirty_x + s->dirty_w) {
+      right = s->dirty_x + s->dirty_w;
+    }
+    if (bottom < s->dirty_y + s->dirty_h) {
+      bottom = s->dirty_y + s->dirty_h;
+    }
+    if (x > s->dirty_x) {
+      x = s->dirty_x;
+    }
+    if (y > s->dirty_y) {
+      y = s->dirty_y;
+    }
+    w = right - x;
+    h = bottom - y;
+  }
+  s->dirty_x = x;
+  s->dirty_y = y;
+  s->dirty_w = w;
+  s->dirty_h = h;
+}
+
+static inline void zr_texture_changes(zr_surface *s) {
+  zr_texture_dirty(s, 0, 0, s->pixels.width, s->pixels.height);
 }
 
 static inline void zr_texture_closes(zr_surface *s) {
@@ -127,11 +153,39 @@ static inline bool zr_remote_clear(Color c) {
   return zr_remote;
 }
 
+static inline bool zr_send_region(zr_surface *s) {
+  int w = s->dirty_w, h = s->dirty_h;
+  if (h <= 0 || w > (INT32_MAX - 8) / 4 / h) {
+    return false;
+  }
+  int size = 8 + w * h * 4;
+  int *patch = malloc(size);
+  if (!patch) {
+    return false;
+  }
+  patch[0] = s->dirty_x;
+  patch[1] = s->dirty_y;
+  const Color *src = s->pixels.data;
+  for (int j = 0; j < h; j++) {
+    memcpy(patch + 2 + j * w, src + (s->dirty_y + j) * s->pixels.width + s->dirty_x,
+           w * 4);
+  }
+  bool ok = zx_truth(
+      zr_window_request("drawTextureRegion", (int)s->id, w, zr_bytes(patch, size)));
+  free(patch);
+  return ok;
+}
+
 static inline bool zr_send_texture(zr_surface *s) {
-  if (s->sent) {
+  Image im = s->pixels;
+  if (s->sent && !s->dirty_w) {
     return true;
   }
-  Image im = s->pixels;
+  if (s->sent && im.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 &&
+      (s->dirty_w < im.width || s->dirty_h < im.height) && zr_send_region(s)) {
+    s->dirty_w = 0;
+    return true;
+  }
   int count = im.width * im.height;
   Color *plain = NULL;
   if (im.format != 7) {
@@ -145,6 +199,7 @@ static inline bool zr_send_texture(zr_surface *s) {
   }
   s->sent = zx_truth(zr_window_request("drawTexture", (int)s->id, im.width,
                                        zr_bytes(plain ? plain : im.data, count * 4)));
+  s->dirty_w = 0;
   zr_state_sent = false;
   free(plain);
   return s->sent;
@@ -231,6 +286,14 @@ static inline void zr_screen_local(void) {
 }
 
 static inline void zr_gpu_close(void) {
+}
+
+static inline void zr_texture_dirty(zr_surface *s, int x, int y, int w, int h) {
+  (void)s;
+  (void)x;
+  (void)y;
+  (void)w;
+  (void)h;
 }
 
 static inline void zr_texture_changes(zr_surface *s) {

@@ -80,9 +80,44 @@ static void scene(int start, Texture2D *textures, bool local) {
   }
 }
 
+static bool edited_texture(void) {
+  Image original = GenImageColor(8, 8, RED);
+  Texture2D texture = LoadTextureFromImage(original);
+  UnloadImage(original);
+  BeginDrawing();
+  ClearBackground(BLACK);
+  DrawTexture(texture, 0, 0, WHITE);
+  Image view = ZrBeginTextureEdit(texture);
+  if (!view.data || !zr_remote) {
+    return false;
+  }
+  ((Color *)view.data)[2 * 8 + 3] = BLANK;
+  ZrEndTextureEdit(texture, (Rectangle){3, 2, 1, 1});
+  Color pair[] = {BLUE, GREEN};
+  UpdateTextureRec(texture, (Rectangle){5, 4, 1, 2}, pair);
+  zr_surface *s = zr_find(texture.id);
+  bool merged =
+      s->dirty_x == 3 && s->dirty_y == 2 && s->dirty_w == 3 && s->dirty_h == 4;
+  DrawTexture(texture, 8, 0, WHITE);
+  Image shot = LoadImageFromScreen();
+  EndDrawing();
+  bool ok = merged && !s->dirty_w && ColorIsEqual(GetImageColor(shot, 3, 2), RED) &&
+            ColorIsEqual(GetImageColor(shot, 11, 2), BLACK) &&
+            ColorIsEqual(GetImageColor(shot, 12, 3), RED) &&
+            ColorIsEqual(GetImageColor(shot, 13, 4), BLUE) &&
+            ColorIsEqual(GetImageColor(shot, 13, 5), GREEN);
+  UnloadImage(shot);
+  UnloadTexture(texture);
+  return ok;
+}
+
 int main(void) {
   InitWindow(W, H, "Window pixels");
   if (!IsWindowReady()) {
+    return 1;
+  }
+  if (!edited_texture()) {
+    puts("merged texture update failed");
     return 1;
   }
   int bad = 0, drawn = 0;

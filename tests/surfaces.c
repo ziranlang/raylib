@@ -12,10 +12,16 @@ static bool check_updates(void) {
   Color rows[] = {RED, BLUE, GREEN, PINK, BLACK, WHITE};
   UpdateTextureRec(texture, (Rectangle){0, 1, 3, 2}, rows);
   UpdateTextureRec(texture, (Rectangle){1, 1, 1, 2}, rows);
+  Image view = ZrBeginTextureEdit(texture);
+  if (!view.data) {
+    return false;
+  }
+  ((Color *)view.data)[11] = BLUE;
+  ZrEndTextureEdit(texture, (Rectangle){2, 3, 1, 1});
   im = LoadImageFromTexture(texture);
   UnloadTexture(texture);
   Color expected[] = {BLACK, BLACK, BLACK, RED,   RED,   GREEN,
-                      PINK,  BLUE,  WHITE, BLACK, BLACK, BLACK};
+                      PINK,  BLUE,  WHITE, BLACK, BLACK, BLUE};
   bool ok = im.data && !memcmp(im.data, expected, sizeof expected);
   UnloadImage(im);
   return ok;

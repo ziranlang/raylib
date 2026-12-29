@@ -4,6 +4,7 @@ typedef struct zr_surface {
   unsigned int id;
   Image pixels;
   bool target, sent;
+  int dirty_x, dirty_y, dirty_w, dirty_h;
   int filter, wrap, anisotropy;
   float *depth;
   struct zr_surface *next;
@@ -24,6 +25,7 @@ static inline void zr_remote_stop(void);
 static inline void zr_remote_close(void);
 static inline void zr_screen_local(void);
 static inline void zr_texture_changes(zr_surface *s);
+static inline void zr_texture_dirty(zr_surface *s, int x, int y, int w, int h);
 static inline void zr_texture_closes(zr_surface *s);
 static inline bool zr_remote_clear(Color c);
 static inline void zr_gpu_close(void);
@@ -299,6 +301,31 @@ static inline void UnloadRenderTexture(RenderTexture2D r) {
   UnloadTexture(r.texture);
 }
 
+/* Ziran extension for CPU-generated textures. The texture owns this view.
+ * Do not draw, resize, unload or replace it until the edit ends. */
+static inline Image ZrBeginTextureEdit(Texture2D t) {
+  zr_surface *s = zr_find(t.id);
+  if (!s || s->target || s->pixels.mipmaps != 1 ||
+      s->pixels.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
+    return (Image){0};
+  }
+  return s->pixels;
+}
+
+static inline void ZrEndTextureEdit(Texture2D t, Rectangle changed) {
+  zr_surface *s = zr_find(t.id);
+  if (!s) {
+    return;
+  }
+  int x = changed.x, y = changed.y, w = changed.width, h = changed.height;
+  if (x < 0 || y < 0 || w < 1 || h < 1 || w > s->pixels.width - x ||
+      h > s->pixels.height - y) {
+    zr_texture_changes(s);
+  } else {
+    zr_texture_dirty(s, x, y, w, h);
+  }
+}
+
 static inline void UpdateTextureRec(Texture2D t, Rectangle rec, const void *p) {
   zr_surface *s = zr_find(t.id);
   if (!s || !p) {
@@ -310,7 +337,11 @@ static inline void UpdateTextureRec(Texture2D t, Rectangle rec, const void *p) {
   if (x < 0 || y < 0 || w < 1 || h < 1 || w > im.width - x || h > im.height - y) {
     return;
   }
-  zr_texture_changes(s);
+  if (s->target || im.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
+    zr_texture_changes(s);
+  } else {
+    zr_texture_dirty(s, x, y, w, h);
+  }
   if (!s->target && w == im.width) {
     memcpy((unsigned char *)im.data + y * w * step, p, w * h * step);
     return;
