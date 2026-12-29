@@ -145,6 +145,16 @@ require Window Management permission before startup. `GetMonitorName` returns
 an empty string for invalid indices and unavailable labels. Browser screens
 omit physical dimensions and refresh rate.
 
+Use `ZrIsLinuxWindowHost()` to identify the Linux window provider before
+startup. `ZrInitWindowGPU2D(width, height, title)` requests an OpenGL ES 3
+window and returns false if it cannot open. Begin each frame with an unclipped
+`ClearBackground`. The window batches 2D primitives and composites GLSL mesh
+passes on the GPU. `LoadImageFromScreen` reads back the canvas on demand.
+Unsupported screen operations, including software shaders and mipmapped
+sprites, set `ZrWindowGPUError()` and request window closure. Check the error
+before `CloseWindow`. Explicit image and render texture edits still use CPU
+memory. Hardware rasterization can round edge pixels and colors differently.
+
 On X11, `GetWindowHandle()` returns the address of an `unsigned long` holding
 the current window ID. Use it only while the window is open. A browser has no
 native window handle and returns `NULL`. On X11, physical dimensions and refresh

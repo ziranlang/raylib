@@ -19,13 +19,27 @@ static inline zx_value zr_bytes(const void *data, int size) {
   return zxv_units_from(data, (unsigned int)size / 2);
 }
 
+/* A requested GPU window must never silently switch to the CPU canvas. */
+static inline void zr_gpu2d_fail(const char *reason) {
+  if (!zr_gpu2d_error) {
+    TraceLog(LOG_ERROR, "GPU window: %s", reason);
+  }
+  zr_gpu2d_error = true;
+  CORE.Window.shouldClose = true;
+}
+
 static inline bool zr_run(bool show) {
   int count = zr_word_count;
   zr_word_count = 0;
   if (!count && !show) {
     return true;
   }
-  return zx_truth(zr_window_request("drawRun", show, 0, zr_bytes(zr_words, count * 4)));
+  bool ok =
+      zx_truth(zr_window_request("drawRun", show, 0, zr_bytes(zr_words, count * 4)));
+  if (!ok && zr_gpu2d_window) {
+    zr_gpu2d_fail("draw submission failed");
+  }
+  return ok;
 }
 
 static inline void zr_remote_stop(void) {
@@ -43,22 +57,39 @@ static inline void zr_remote_close(void) {
 }
 
 /* Bring the canvas back so that zr_screen is current again. */
-static inline void zr_screen_local(void) {
+static inline bool zr_read_canvas(void) {
   if (!zr_remote) {
-    return;
+    return false;
   }
   zr_gpu_close();
-  zr_run(false);
+  if (!zr_run(false)) {
+    return false;
+  }
   zx_value reply = zr_window_query("drawPixels", 0, 0);
   int size = zr_screen.width * zr_screen.height * 4;
   if (zxv_is_string(reply) && zx_length(reply) == size) {
     char *pixels = zxv_utf8(reply);
     if (pixels) {
       memcpy(zr_screen.data, pixels, size);
+      free(pixels);
+      return true;
     }
-    free(pixels);
   }
-  zr_remote_stop();
+  if (zr_gpu2d_window) {
+    zr_gpu2d_fail("canvas read failed");
+  }
+  return false;
+}
+
+static inline void zr_screen_local(void) {
+  if (zr_gpu2d_window) {
+    zr_gpu2d_fail("unsupported local drawing command");
+    return;
+  }
+  if (zr_remote) {
+    zr_read_canvas();
+    zr_remote_stop();
+  }
 }
 
 /* Pending draws still need the old host pixels. Merge successive edits until
@@ -131,6 +162,12 @@ static inline void zr_gpu_close(void) {
 }
 
 static inline bool zr_remote_clear(Color c) {
+  if (zr_gpu2d_window && !zr_active &&
+      (zr_clipping || zr_screen.format != 7 || zr_host_draws < 0 ||
+       !zr_words_ready())) {
+    zr_gpu2d_fail("cannot clear GPU canvas");
+    return true;
+  }
   if (!zr_host_window || zr_active || zr_clipping || zr_screen.format != 7 ||
       zr_host_draws < 0) {
     return false;
@@ -150,7 +187,7 @@ static inline bool zr_remote_clear(Color c) {
     zr_host_draws = zr_run(false) ? 1 : -1;
   }
   zr_remote = zr_host_draws > 0;
-  return zr_remote;
+  return zr_remote || zr_gpu2d_window;
 }
 
 static inline bool zr_send_region(zr_surface *s) {
@@ -240,6 +277,10 @@ static inline bool zr_remote_state(zr_surface *tex) {
 
 /* Record one line, triangle or quad for the window. */
 static inline bool zr_remote_submit(const zr_vertex *vertices) {
+  if (zr_gpu2d_window && !zr_active && !zr_remote) {
+    zr_gpu2d_fail("clear the window before drawing");
+    return true;
+  }
   if (!zr_remote || zr_active) {
     return false;
   }
@@ -248,7 +289,7 @@ static inline bool zr_remote_submit(const zr_vertex *vertices) {
       (tex &&
        (tex->pixels.mipmaps > 1 || tex->anisotropy > 1 || !zr_send_texture(tex)))) {
     zr_screen_local();
-    return false;
+    return zr_gpu2d_window;
   }
   zr_gpu_close();
   zr_remote_state(tex);
@@ -273,6 +314,8 @@ static inline void SwapScreenBuffer(void) {
   if (zr_remote) {
     zr_gpu_close();
     zr_run(true);
+  } else if (zr_gpu2d_window) {
+    zr_gpu2d_fail("missing GPU frame");
   } else if (zr_host_draws > 0 && zr_screen.format == 7) {
     zr_window_request("drawCanvas", zr_screen.width, zr_screen.height,
                       zr_bytes(zr_screen.data, zr_screen.width * zr_screen.height * 4));

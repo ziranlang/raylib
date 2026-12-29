@@ -16,8 +16,14 @@ static int near(Color c, int r, int g, int b) {
   return abs(c.r - r) < 3 && abs(c.g - g) < 3 && abs(c.b - b) < 3;
 }
 
-int main(void) {
-  InitWindow(320, 240, "gpu");
+static int check(bool accelerated) {
+  if (accelerated) {
+    if (!ZrIsLinuxWindowHost() || !ZrInitWindowGPU2D(320, 240, "GPU canvas")) {
+      return 1;
+    }
+  } else {
+    InitWindow(320, 240, "gpu");
+  }
   Shader shader = LoadShaderFromMemory(vertex, fragment);
   Shader broken =
       LoadShaderFromMemory("#version 330\nvoid main() { nothing(); }", fragment);
@@ -55,6 +61,11 @@ int main(void) {
   UnloadMaterial(material);
   UnloadMesh(mesh);
   UnloadShader(shader);
+  ok = ok && !ZrWindowGPUError() && (!accelerated || zr_remote);
   CloseWindow();
   return !ok;
+}
+
+int main(void) {
+  return check(false) || check(true);
 }

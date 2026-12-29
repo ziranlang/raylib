@@ -23,6 +23,9 @@ static inline zr_surface **zr_bucket(unsigned int id) {
 /* The host may draw the window. See remote.h. */
 static inline void zr_remote_stop(void);
 static inline void zr_remote_close(void);
+#if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+static inline bool zr_read_canvas(void);
+#endif
 static inline void zr_screen_local(void);
 static inline void zr_texture_changes(zr_surface *s);
 static inline void zr_texture_dirty(zr_surface *s, int x, int y, int w, int h);
@@ -32,6 +35,7 @@ static inline void zr_gpu_close(void);
 
 static unsigned int zr_next_id = 2;
 static Image zr_screen;
+static bool zr_gpu2d_window, zr_gpu2d_error;
 static Rectangle zr_clip;
 static bool zr_clipping, zr_camera, zr_space, zr_depth_test;
 static bool zr_no_cull, zr_no_depth_write;
@@ -529,7 +533,11 @@ static inline void SetWindowSize(int width, int height) {
   CORE.Window.resizedLastFrame = true;
 }
 
-static inline void InitWindow(int width, int height, const char *title) {
+static inline void zr_init_window(int width, int height, const char *title,
+                                  bool gpu2d) {
+  if (gpu2d && IsWindowHidden()) {
+    return;
+  }
   if (IsWindowReady()) {
     return;
   }
@@ -545,14 +553,15 @@ static inline void InitWindow(int width, int height, const char *title) {
   }
 #if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
   if (!IsWindowHidden()) {
-    zr_host_window = zx_truth(
-        zr_window_request("open", width, height, zxv_string(title ? title : "")));
+    zr_host_window = zx_truth(zr_window_request(
+        gpu2d ? "openGPU2D" : "open", width, height, zxv_string(title ? title : "")));
     if (!zr_host_window) {
       UnloadImage(zr_screen);
       zr_screen = (Image){0};
       TraceLog(LOG_ERROR, "Could not open a host window");
       return;
     }
+    zr_gpu2d_window = gpu2d;
     unsigned int flags = CORE.Window.flags;
     CORE.Window.flags = 0;
     SetWindowState(flags);
@@ -566,6 +575,30 @@ static inline void InitWindow(int width, int height, const char *title) {
   CORE.Input.Mouse.currentPosition = (Vector2){width / 2, height / 2};
   CORE.Input.Keyboard.exitKey = KEY_ESCAPE;
   GESTURES.enabledFlags = 0xffffffffU;
+}
+
+static inline void InitWindow(int width, int height, const char *title) {
+  zr_init_window(width, height, title, false);
+}
+
+static inline bool ZrInitWindowGPU2D(int width, int height, const char *title) {
+  zr_init_window(width, height, title, true);
+  return zr_gpu2d_window && IsWindowReady() && !zr_gpu2d_error;
+}
+
+static inline bool ZrWindowGPUError(void) {
+  return zr_gpu2d_error;
+}
+
+static inline bool ZrIsLinuxWindowHost(void) {
+#if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+  char platform[32];
+  return zr_window_string(zr_window_request("gamepadPlatform", 0, 0, zx_null()),
+                          platform, sizeof platform) &&
+         !strcmp(platform, "Linux");
+#else
+  return false;
+#endif
 }
 
 static inline void zr_close_default_font(void);
@@ -593,6 +626,7 @@ static inline void CloseWindow(void) {
     zr_host_window = false;
   }
 #endif
+  zr_gpu2d_window = zr_gpu2d_error = false;
   zr_close_default_font();
   zr_close_shaders();
   for (int i = 0; i < ZR_SURFACE_BUCKETS; i++) {
@@ -619,6 +653,11 @@ static inline void CloseWindow(void) {
 }
 
 static inline Image LoadImageFromScreen(void) {
+#if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+  if (zr_gpu2d_window) {
+    return zr_read_canvas() ? ImageCopy(zr_screen) : (Image){0};
+  }
+#endif
   zr_screen_local();
   return ImageCopy(zr_screen);
 }
