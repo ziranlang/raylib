@@ -239,7 +239,23 @@ static zr_program *zr_current_program;
 static inline Color zr_shade(zr_program *g, zr_surface *tex, float u, float v,
                              const zr_footprint *fp, Color tint);
 
-static inline void zr_fragment(Image im, int x, int y, float z, Color c) {
+/* Match the reference RGBA8 attachment's fixed-point blend. Expand an
+ * 8-bit factor to 16 bits by repeating its byte, then round the high word.
+ * Modulation takes place before this step and uses normalized floats. */
+static inline unsigned zr_texture_product(unsigned value, unsigned factor) {
+  return (value * factor * 257u + 32768u) >> 16;
+}
+
+static inline Color zr_texture_over(Color c, Color d) {
+  unsigned a = c.a, b = 255 - a;
+  return (Color){zr_texture_product(c.r, a) + zr_texture_product(d.r, b),
+                 zr_texture_product(c.g, a) + zr_texture_product(d.g, b),
+                 zr_texture_product(c.b, a) + zr_texture_product(d.b, b),
+                 zr_texture_product(c.a, a) + zr_texture_product(d.a, b)};
+}
+
+static inline void zr_fragment(Image im, int x, int y, float z, Color c,
+                               bool textured) {
   if (x < 0 || y < 0 || x >= im.width || y >= im.height || !im.data) {
     return;
   }
@@ -281,10 +297,15 @@ static inline void zr_fragment(Image im, int x, int y, float z, Color c) {
   }
   if (c.a != 255 || zr_blend_mode != BLEND_ALPHA) {
     Color dst = GetImageColor(im, x, y);
-    c.r = zr_composite(c.r, dst.r, c.a, dst.a, false);
-    c.g = zr_composite(c.g, dst.g, c.a, dst.a, false);
-    c.b = zr_composite(c.b, dst.b, c.a, dst.a, false);
-    c.a = zr_composite(c.a, dst.a, c.a, dst.a, true);
+    if (textured && zr_blend_mode == BLEND_ALPHA &&
+        im.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
+      c = zr_texture_over(c, dst);
+    } else {
+      c.r = zr_composite(c.r, dst.r, c.a, dst.a, false);
+      c.g = zr_composite(c.g, dst.g, c.a, dst.a, false);
+      c.b = zr_composite(c.b, dst.b, c.a, dst.a, false);
+      c.a = zr_composite(c.a, dst.a, c.a, dst.a, true);
+    }
   }
   if (im.format == 7) {
     ((Color *)im.data)[index] = c;
@@ -315,7 +336,7 @@ static inline void zr_line(Image im, zr_vertex a, zr_vertex b) {
                      a.uv.x + t * (b.uv.x - a.uv.x), a.uv.y + t * (b.uv.y - a.uv.y),
                      NULL, col);
     }
-    zr_fragment(im, x, y, a.z + t * (b.z - a.z), col);
+    zr_fragment(im, x, y, a.z + t * (b.z - a.z), col, false);
   }
 }
 
@@ -360,6 +381,19 @@ static inline bool zr_quad_plane(Image im, const zr_vertex *v, zr_uv_plane *uv) 
   uv->s = b->uv.x - uv->ds * (x - 0.5f);
   uv->t = b->uv.y - uv->dt * (y - 0.5f);
   return true;
+}
+
+static inline unsigned char zr_weighted_byte(unsigned char value,
+                                             unsigned char weight) {
+  // Exact round(value * weight / 255) with intermediates below 65536.
+  unsigned short product = value * weight + 128;
+  return (product + (product >> 8)) >> 8;
+}
+
+/* Normalized framebuffer modulation rounds to nearest, unlike ColorTint. */
+static inline Color zr_modulate(Color c, Color tint) {
+  return (Color){zr_weighted_byte(c.r, tint.r), zr_weighted_byte(c.g, tint.g),
+                 zr_weighted_byte(c.b, tint.b), zr_weighted_byte(c.a, tint.a)};
 }
 
 static inline void zr_triangle(Image im, zr_vertex a, zr_vertex b, zr_vertex c,
@@ -424,21 +458,15 @@ static inline void zr_triangle(Image im, zr_vertex a, zr_vertex b, zr_vertex c,
           q = u * a.uv.y + v * b.uv.y + w * c.uv.y;
         }
         col = zr_current_program ? zr_shade(zr_current_program, tex, s, q, &fp, col)
-                                 : ColorTint(zr_sample_texture(tex, s, q, &fp), col);
+                                 : zr_modulate(zr_sample_texture(tex, s, q, &fp), col);
       }
-      zr_fragment(im, x, y, u * a.z + v * b.z + w * c.z, col);
+      zr_fragment(im, x, y, u * a.z + v * b.z + w * c.z, col,
+                  tex && !zr_current_program);
     }
   }
 }
 
 #include "remote.h"
-
-static inline unsigned char zr_weighted_byte(unsigned char value,
-                                             unsigned char weight) {
-  // Exact round(value * weight / 255) with intermediates below 65536.
-  unsigned short product = value * weight + 128;
-  return (product + (product >> 8)) >> 8;
-}
 
 static inline Color zr_over(Color src, Color dst, unsigned char inverse) {
   return (Color){src.r + zr_weighted_byte(dst.r, inverse),
@@ -461,11 +489,55 @@ static inline void zr_alpha_span(Color *row, int width, Color src,
   }
 }
 
+/* Point samples on an axis-aligned quad are separable. Keep the same
+ * float rounding as zr_triangle and zr_sample_level at texel boundaries.
+ * Bound the column table independently of the framebuffer width. */
+static inline void zr_texture_spans(Image im, zr_surface *tex, const zr_uv_plane *uv,
+                                    Color tint, int left, int top, int right,
+                                    int bottom) {
+  Image src = tex->pixels;
+  bool white = ColorIsEqual(tint, WHITE);
+  int columns[128];
+  while (left < right) {
+    int count = right - left;
+    if (count > 128) {
+      count = 128;
+    }
+    for (int i = 0; i < count; i++) {
+      float s = (double)uv->ds * (left + i) + uv->s;
+      float u = s * src.width;
+      columns[i] = zr_wrap(floor(u), src.width, tex->wrap);
+    }
+    for (int y = top; y < bottom; y++) {
+      float t = (double)uv->dt * (im.height - 1 - y) + uv->t;
+      float v = t * src.height;
+      int sy = zr_wrap(floor(v), src.height, tex->wrap);
+      if (tex->target) {
+        sy = src.height - 1 - sy;
+      }
+      const Color *from = (const Color *)src.data + sy * src.width;
+      Color *row = (Color *)im.data + y * im.width + left;
+      for (int i = 0; i < count; i++) {
+        Color c = from[columns[i]];
+        if (!white) {
+          c = zr_modulate(c, tint);
+        }
+        if (c.a == 255) {
+          row[i] = c;
+        } else if (c.a) {
+          row[i] = zr_texture_over(c, row[i]);
+        }
+      }
+    }
+    left += count;
+  }
+}
+
 /* The default white shape texture has no surface. For uniform axis-aligned
  * quads, cover each pixel center once without traversing both triangles. */
-static inline bool zr_solid_rectangle(Image im, const zr_vertex *v) {
-  if (zr_texture_id != 1 || zr_current_program || zr_depth_test || zr_space ||
-      zr_stereo || zr_blend_mode != BLEND_ALPHA || !im.data ||
+static inline bool zr_rectangle(Image im, const zr_vertex *v) {
+  if (zr_current_program || zr_depth_test || zr_space || zr_stereo ||
+      zr_blend_mode != BLEND_ALPHA || !im.data ||
       im.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
     return false;
   }
@@ -492,6 +564,18 @@ static inline bool zr_solid_rectangle(Image im, const zr_vertex *v) {
   if (left >= right || top >= bottom) {
     return true;
   }
+  if (zr_texture_id != 1) {
+    zr_surface *tex = zr_find(zr_texture_id);
+    zr_uv_plane uv;
+    if (!tex || tex->filter != TEXTURE_FILTER_POINT || tex->anisotropy > 1 ||
+        tex->pixels.mipmaps != 1 ||
+        tex->pixels.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 ||
+        tex->pixels.data == im.data || !zr_quad_plane(im, v, &uv)) {
+      return false;
+    }
+    zr_texture_spans(im, tex, &uv, color, left, top, right, bottom);
+    return true;
+  }
   int width = (int)right - (int)left;
   // As in zr_composite, round the two products independently, including alpha.
   unsigned alpha = color.a, inverse = 255 - alpha;
@@ -512,7 +596,7 @@ static inline bool zr_solid_rectangle(Image im, const zr_vertex *v) {
 
 static inline void zr_submit(Image im, const zr_vertex *vertices) {
   if (zr_remote_submit(vertices) ||
-      (zr_mode == RL_QUADS && zr_solid_rectangle(im, vertices))) {
+      (zr_mode == RL_QUADS && zr_rectangle(im, vertices))) {
     return;
   }
   if (zr_mode == RL_LINES) {
