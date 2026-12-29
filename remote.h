@@ -212,6 +212,9 @@ static inline bool zr_remote_state(zr_surface *tex) {
     w[2] = tex->filter != TEXTURE_FILTER_POINT;
     w[3] = tex->wrap;
     w[4] = tex->target;
+    /* Upload converts other formats to RGBA too. Only native RGBA sprites
+     * use zr_rectangle's single coverage along a fractional diagonal. */
+    w[13] = tex->pixels.format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
   }
   w[1] = zr_blend_mode;
   if (zr_blend_mode >= BLEND_CUSTOM) {
