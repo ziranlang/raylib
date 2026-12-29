@@ -9,7 +9,15 @@ typedef struct zr_surface {
   struct zr_surface *next;
 } zr_surface;
 
-static zr_surface *zr_surfaces, *zr_active;
+/* One chain per bucket keeps per-primitive lookups independent of unrelated
+ * textures. Storage stays bounded even when an app churns through many IDs. */
+enum { ZR_SURFACE_BUCKETS = 1024 };
+
+static zr_surface *zr_surfaces[ZR_SURFACE_BUCKETS], *zr_active;
+
+static inline zr_surface **zr_bucket(unsigned int id) {
+  return &zr_surfaces[id % ZR_SURFACE_BUCKETS];
+}
 
 /* The host may draw the window. See remote.h. */
 static inline void zr_remote_stop(void);
@@ -87,7 +95,7 @@ static inline void TraceLog(int level, const char *format, ...) {
 }
 
 static inline zr_surface *zr_find(unsigned int id) {
-  for (zr_surface *s = zr_surfaces; s; s = s->next) {
+  for (zr_surface *s = *zr_bucket(id); s; s = s->next) {
     if (s->id == id) {
       return s;
     }
@@ -122,8 +130,9 @@ static inline Texture2D zr_texture(Image im, bool target) {
   s->pixels = im;
   s->id = zr_next_id++;
   s->target = target;
-  s->next = zr_surfaces;
-  zr_surfaces = s;
+  zr_surface **bucket = zr_bucket(s->id);
+  s->next = *bucket;
+  *bucket = s;
   return (Texture2D){s->id, im.width, im.height, im.mipmaps, im.format};
 }
 
@@ -229,7 +238,7 @@ static inline bool IsTextureValid(Texture2D t) {
 }
 
 static inline void UnloadTexture(Texture2D t) {
-  zr_surface **p = &zr_surfaces;
+  zr_surface **p = zr_bucket(t.id);
   while (*p) {
     zr_surface *s = *p;
     if (s->id == t.id) {
@@ -541,18 +550,22 @@ static inline void CloseWindow(void) {
     UnloadDroppedFiles(zr_dropped);
     zr_window_command("close", 0, 0);
     zr_remote_close();
-    for (zr_surface *s = zr_surfaces; s; s = s->next) {
-      s->sent = false;
+    for (int i = 0; i < ZR_SURFACE_BUCKETS; i++) {
+      for (zr_surface *s = zr_surfaces[i]; s; s = s->next) {
+        s->sent = false;
+      }
     }
     zr_host_window = false;
   }
 #endif
   zr_close_default_font();
   zr_close_shaders();
-  while (zr_surfaces) {
-    Texture2D t = {0};
-    t.id = zr_surfaces->id;
-    UnloadTexture(t);
+  for (int i = 0; i < ZR_SURFACE_BUCKETS; i++) {
+    while (zr_surfaces[i]) {
+      Texture2D t = {0};
+      t.id = zr_surfaces[i]->id;
+      UnloadTexture(t);
+    }
   }
   zr_reset_screen_depth();
   UnloadImage(zr_screen);
