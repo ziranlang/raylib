@@ -1179,9 +1179,29 @@ static inline void ImageDrawImageEx(Image *dst, Image src, Vector2 position,
     return;
   }
   for (int y = y0; y < y1; y++) {
-    for (int x = x0; x < x1; x++) {
+    float dy = (y + 0.5f) - position.y;
+    int left = x0, right = x1;
+    // Long rotated labels occupy only a thin strip of their bounding box.
+    // Solve 0 <= sy < height for x, keeping a pixel of rounding margin.
+    // Retain the exact inverse transform below for edge inclusion.
+    if (scale > 0 && fabs(sinA) > 0.01f && src.width > src.height &&
+        fabs(position.x) + fabs(position.y) + x1 + y1 < 65536) {
+      double start = position.x + (double)(dy * cosA) / sinA;
+      double end = start - (double)src.height * scale / sinA;
+      double low = fmin(start, end) - 1;
+      double high = fmax(start, end) + 1;
+      if (low >= right || high <= left) {
+        continue;
+      }
+      if (low > left) {
+        left = (int)low;
+      }
+      if (high < right) {
+        right = (int)ceil(high);
+      }
+    }
+    for (int x = left; x < right; x++) {
       float dx = (x + 0.5f) - position.x;
-      float dy = (y + 0.5f) - position.y;
       float sx = dx * cosA + dy * sinA;
       float sy = -dx * sinA + dy * cosA;
       sx /= scale;
@@ -1261,6 +1281,13 @@ static inline void ImageDrawImagePro(Image *dst, Image src, Rectangle srcRec,
     if (dst->height < srcRec.height) {
       srcRec.height = (float)dst->height;
     }
+    // Reject empty intersections before computing pointers or row byte counts.
+    if (srcRec.width < 1 || srcRec.height < 1) {
+      if (useSrcMod) {
+        UnloadImage(srcMod);
+      }
+      return;
+    }
     Color colSrc = {0};
     Color colDst = {0};
     Color colBlend = {0};
@@ -1287,7 +1314,21 @@ static inline void ImageDrawImagePro(Image *dst, Image src, Rectangle srcRec,
     for (int y = 0; y < (int)srcRec.height; y++) {
       unsigned char *pSrc = pSrcBase;
       unsigned char *pDst = pDstBase;
-      if (!blendRequired && (srcPtr->format == dst->format)) {
+      if (srcPtr->format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 &&
+          dst->format == PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
+        // Bitmap glyphs and their destination share the same packed layout.
+        // Skip transparent texels without reading the destination.
+        const Color *from = (const Color *)pSrc;
+        Color *to = (Color *)pDst;
+        for (int x = 0; x < (int)srcRec.width; x++) {
+          Color pixel = from[x];
+          if (pixel.a == 255 && tint.a == 255) {
+            to[x] = zr_blend_tint(pixel, tint);
+          } else if (pixel.a) {
+            to[x] = ColorAlphaBlend(to[x], pixel, tint);
+          }
+        }
+      } else if (!blendRequired && (srcPtr->format == dst->format)) {
         memcpy(pDst, pSrc, (int)(srcRec.width) * bytesPerPixelSrc);
       } else {
         for (int x = 0; x < (int)srcRec.width; x++) {

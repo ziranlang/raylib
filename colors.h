@@ -56,8 +56,15 @@ static inline Color ColorContrast(Color c, float contrast) {
   return (Color){zr_contrast(c.r, k), zr_contrast(c.g, k), zr_contrast(c.b, k), c.a};
 }
 
+// Raylib 6.2 alpha blending uses 8-bit fixed-point weights. ColorTint
+// uses division by 255 and can differ by one level on intermediate colors.
+static inline Color zr_blend_tint(Color src, Color tint) {
+  return (Color){(src.r * (tint.r + 1)) >> 8, (src.g * (tint.g + 1)) >> 8,
+                 (src.b * (tint.b + 1)) >> 8, (src.a * (tint.a + 1)) >> 8};
+}
+
 static inline Color ColorAlphaBlend(Color dst, Color src, Color tint) {
-  src = ColorTint(src, tint);
+  src = zr_blend_tint(src, tint);
   if (src.a == 0) {
     return dst;
   }

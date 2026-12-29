@@ -183,7 +183,10 @@ static inline Image ImageTextEx(Font font, const char *text, float fontSize,
   int textOffsetX = 0;
   int textOffsetY = 0;
   Vector2 imSize = MeasureTextEx(font, text, (float)font.baseSize, spacing);
-  Vector2 textSize = MeasureTextEx(font, text, fontSize, spacing);
+  Vector2 textSize = imSize;
+  if (fontSize != font.baseSize) {
+    textSize = MeasureTextEx(font, text, fontSize, spacing);
+  }
   imText = GenImageColor((int)imSize.x, (int)imSize.y, BLANK);
   for (int i = 0; i < textLength;) {
     int codepointByteCount = 0;
