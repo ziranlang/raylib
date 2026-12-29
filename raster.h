@@ -489,6 +489,27 @@ static inline void zr_alpha_span(Color *row, int width, Color src,
   }
 }
 
+#if defined(__SSE2__) && defined(__GNUC__) && !defined(ZR_PORTABLE)
+#include <emmintrin.h>
+
+// For p = 256q + r, floor((257p + 32768)/65536) equals
+// (p + q + 128) >> 8 since r/256 cannot advance the integer sum.
+static inline __m128i zr_blend_words(__m128i c, __m128i factor) {
+  __m128i p = _mm_mullo_epi16(c, factor);
+  return _mm_srli_epi16(
+      _mm_add_epi16(_mm_add_epi16(p, _mm_srli_epi16(p, 8)), _mm_set1_epi16(128)), 8);
+}
+
+static inline __m128i zr_tinted_pair(__m128i c, __m128i d, __m128i tint) {
+  // Tint rounds after adding the bias, before extracting the high byte.
+  __m128i p = _mm_add_epi16(_mm_mullo_epi16(c, tint), _mm_set1_epi16(128));
+  c = _mm_mulhi_epu16(p, _mm_set1_epi16(257));
+  __m128i alpha = _mm_shufflehi_epi16(_mm_shufflelo_epi16(c, 255), 255);
+  return _mm_add_epi16(zr_blend_words(c, alpha),
+                       zr_blend_words(d, _mm_sub_epi16(_mm_set1_epi16(255), alpha)));
+}
+#endif
+
 /* Point samples on an axis-aligned quad are separable. Keep the same
  * float rounding as zr_triangle and zr_sample_level at texel boundaries.
  * Bound the column table independently of the framebuffer width. */
@@ -508,6 +529,17 @@ static inline void zr_texture_spans(Image im, zr_surface *tex, const zr_uv_plane
       float u = s * src.width;
       columns[i] = zr_wrap(floor(u), src.width, tex->wrap);
     }
+#if defined(__SSE2__) && defined(__GNUC__) && !defined(ZR_PORTABLE)
+    bool linear = true;
+    for (int i = 1; i < count; i++) {
+      if (columns[i] != columns[0] + i) {
+        linear = false;
+        break;
+      }
+    }
+    __m128i weights =
+        _mm_setr_epi16(tint.r, tint.g, tint.b, tint.a, tint.r, tint.g, tint.b, tint.a);
+#endif
     for (int y = top; y < bottom; y++) {
       float t = (double)uv->dt * (im.height - 1 - y) + uv->t;
       float v = t * src.height;
@@ -517,7 +549,30 @@ static inline void zr_texture_spans(Image im, zr_surface *tex, const zr_uv_plane
       }
       const Color *from = (const Color *)src.data + sy * src.width;
       Color *row = (Color *)im.data + y * im.width + left;
-      for (int i = 0; i < count; i++) {
+      int i = 0;
+#if defined(__SSE2__) && defined(__GNUC__) && !defined(ZR_PORTABLE)
+      if (!white && src.data != im.data) {
+        const __m128i zero = _mm_setzero_si128();
+        for (; i <= count - 4; i += 4) {
+          __m128i c, d;
+          if (linear) {
+            memcpy(&c, from + columns[i], 16);
+          } else {
+            Color samples[4] = {from[columns[i]], from[columns[i + 1]],
+                                from[columns[i + 2]], from[columns[i + 3]]};
+            memcpy(&c, samples, 16);
+          }
+          memcpy(&d, row + i, 16);
+          __m128i lo = zr_tinted_pair(_mm_unpacklo_epi8(c, zero),
+                                      _mm_unpacklo_epi8(d, zero), weights);
+          __m128i hi = zr_tinted_pair(_mm_unpackhi_epi8(c, zero),
+                                      _mm_unpackhi_epi8(d, zero), weights);
+          __m128i result = _mm_packus_epi16(lo, hi);
+          memcpy(row + i, &result, 16);
+        }
+      }
+#endif
+      for (; i < count; i++) {
         Color c = from[columns[i]];
         if (!white) {
           c = zr_modulate(c, tint);

@@ -121,6 +121,23 @@ static void edges(void) {
     model(src, rec, x, y, scale, tint, clip);
     check(i);
   }
+  Color extremes[] = {{0, 255, 1, 0},
+                      {255, 0, 254, 1},
+                      {1, 254, 0, 128},
+                      {0, 1, 255, 254},
+                      {255, 0, 255, 255}};
+  for (int i = 0; i < 5; i++) {
+    for (int scale = 1; scale <= 2; scale++) {
+      reset();
+      Rectangle clip = {3, 1, 25, 19}, rec = {0, 0, 19, 15};
+      BeginScissorMode(3, 1, 25, 19);
+      DrawTexturePro(texture, rec, (Rectangle){-1, 2, 19 * scale, 15 * scale},
+                     (Vector2){0}, 0, extremes[i]);
+      EndScissorMode();
+      model(src, rec, -1, 2, scale, extremes[i], clip);
+      check(40 + i * 2 + scale);
+    }
+  }
   UpdateTexture(target.texture, src.data);
   SetTextureFilter(target.texture, TEXTURE_FILTER_POINT);
   DrawTexture(target.texture, 3, 4, WHITE);
@@ -143,12 +160,30 @@ static void edges(void) {
 }
 
 #if defined(TEXTURE_TIMING) || defined(RAYLIB_REFERENCE)
+static void mixed(Image src, Texture2D tex, int i, bool oracle) {
+  int x = i * 37 % 320 - 63, y = i * 17 % 180 - 31, scale = i % 3 == 0 ? 2 : 1;
+  Color tint = i % 4 == 0 ? WHITE : (Color){201, i * 19, 155, 183};
+  Rectangle rec = {0, 0, i % 5 ? 128 : -128, 64}, clip = {7, 5, 301, 163};
+  if (oracle) {
+    model(src, rec, x, y, scale, tint, clip);
+    return;
+  }
+  BeginScissorMode(7, 5, 301, 163);
+  DrawTexturePro(tex, rec, (Rectangle){x, y, 128 * scale, 64 * scale}, (Vector2){0}, 0,
+                 tint);
+  EndScissorMode();
+}
+
 static void batch(int mode) {
   Image src = pattern(128, 64, mode);
   Texture2D tex = LoadTextureFromImage(src);
   Color tint = mode == 2 ? (Color){201, 97, 155, 183} : WHITE;
   reset();
   for (int i = 0; i < 80; i++) {
+    if (mode == 3) {
+      mixed(src, tex, i, true);
+      continue;
+    }
     model(src, (Rectangle){0, 0, 128, 64}, i * 37 % 320 - 63, i * 17 % 180 - 31, 1,
           tint, (Rectangle){0, 0, 320, 180});
   }
@@ -163,6 +198,10 @@ static void batch(int mode) {
     clock_t start = clock();
 #endif
     for (int i = 0; i < 80; i++) {
+      if (mode == 3) {
+        mixed(src, tex, i, false);
+        continue;
+      }
       DrawTexture(tex, i * 37 % 320 - 63, i * 17 % 180 - 31, tint);
     }
 #ifdef TEXTURE_TIMING
@@ -194,7 +233,7 @@ int main(void) {
   framebuffer = LoadRenderTexture(320, 180);
   BeginTextureMode(framebuffer);
 #endif
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < 4; i++) {
     batch(i);
   }
 #ifdef RAYLIB_REFERENCE
