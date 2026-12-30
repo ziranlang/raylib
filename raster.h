@@ -626,8 +626,8 @@ static inline bool zr_rectangle(Image im, const zr_vertex *v) {
   if (zr_texture_id != 1) {
     zr_surface *tex = zr_find(zr_texture_id);
     zr_uv_plane uv;
-    if (!tex || !tex->pixels.data || tex->filter != TEXTURE_FILTER_POINT || tex->anisotropy > 1 ||
-        tex->pixels.mipmaps != 1 ||
+    if (!tex || !tex->pixels.data || tex->filter != TEXTURE_FILTER_POINT ||
+        tex->anisotropy > 1 || tex->pixels.mipmaps != 1 ||
         tex->pixels.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 ||
         tex->pixels.data == im.data || !zr_quad_plane(im, v, &uv)) {
       return false;

@@ -36,12 +36,11 @@ int main(void) {
   UpdateTextureRec(t, (Rectangle){4, 5, 1, 2}, pair);
   DrawTexture(t, 12, 2, WHITE);
   shot = LoadImageFromScreen();
-  assert(shot.data && GetImageColor(shot, 2, 2).b == BLUE.b &&
-         GetImageColor(shot, 3, 2).g == GREEN.g &&
-         GetImageColor(shot, 6, 8).r == RED.r &&
-         GetImageColor(shot, 16, 7).g == GREEN.g &&
-         GetImageColor(shot, 16, 8).b == BLUE.b &&
-         GetImageColor(shot, 17, 8).r == RED.r);
+  assert(
+      shot.data && GetImageColor(shot, 2, 2).b == BLUE.b &&
+      GetImageColor(shot, 3, 2).g == GREEN.g && GetImageColor(shot, 6, 8).r == RED.r &&
+      GetImageColor(shot, 16, 7).g == GREEN.g &&
+      GetImageColor(shot, 16, 8).b == BLUE.b && GetImageColor(shot, 17, 8).r == RED.r);
   UnloadImage(shot);
   EndDrawing();
   assert(!WindowShouldClose() && !ZrWindowGPUError());
