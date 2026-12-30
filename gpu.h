@@ -1,7 +1,9 @@
-/* GLSL programs that the software rasterizer cannot run, such as every custom
+/* GLSL and WGSL programs that the software rasterizer cannot run, such as every custom
  * vertex shader, are drawn on the GPU by the window host. They apply to meshes
  * between BeginMode3D and EndMode3D. Without a host GPU loading them fails. */
 #if defined(ZIRAN_STDIO_H) && !defined(ZIRAN_RAYLIB_OFFSCREEN)
+#include "../graphics/shader_program.h"
+
 typedef struct zr_gpu_program {
   Shader shader;
   char names[64][32];
@@ -70,22 +72,18 @@ static inline Shader zr_gpu_load(const char *vsCode, const char *fsCode) {
   }
   vsCode = vsCode ? vsCode : vertex;
   fsCode = fsCode ? fsCode : fragment;
-  size_t first = strlen(vsCode) + 1, second = strlen(fsCode);
+  int size;
   int *locs = malloc(32 * sizeof(int));
   zr_gpu_program *g = calloc(1, sizeof(zr_gpu_program));
-  char *source = malloc(first + second + 1);
+  char *source = zs_program_bytes(vsCode, fsCode, &size);
   if (!locs || !g || !source) {
     free(locs);
     free(g);
     free(source);
     return (Shader){0};
   }
-  memcpy(source, vsCode, first);
-  memcpy(source + first, fsCode, second);
-  source[first + second] = '\n';
   int id = (int)zr_next_program;
-  zx_value reply = zr_window_request("gpuProgram", id, 0,
-                                     zr_bytes(source, (int)(first + second + 1)));
+  zx_value reply = zr_window_request("gpuProgram", id, 0, zr_bytes(source, size));
   free(source);
   if (zxv_is_string(reply) || !zx_truth(reply)) {
     if (zxv_is_string(reply)) {
