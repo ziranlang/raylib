@@ -190,8 +190,10 @@ static inline bool zr_remote_clear(Color c) {
   return zr_remote || zr_gpu2d_window;
 }
 
-static inline bool zr_send_region(zr_surface *s) {
-  int w = s->dirty_w, h = s->dirty_h;
+/* Replace part of a texture the window already has. The words waiting to be drawn
+ * still need the old pixels. */
+static inline bool zr_send_pixels(zr_surface *s, int x, int y, int w, int h,
+                                  const void *pixels, int stride) {
   if (h <= 0 || w > (INT32_MAX - 8) / 4 / h) {
     return false;
   }
@@ -200,17 +202,26 @@ static inline bool zr_send_region(zr_surface *s) {
   if (!patch) {
     return false;
   }
-  patch[0] = s->dirty_x;
-  patch[1] = s->dirty_y;
-  const Color *src = s->pixels.data;
+  if (!s->pixels.data && zr_remote) {
+    zr_run(false);
+  }
+  patch[0] = x;
+  patch[1] = y;
+  const Color *src = pixels;
   for (int j = 0; j < h; j++) {
-    memcpy(patch + 2 + j * w, src + (s->dirty_y + j) * s->pixels.width + s->dirty_x,
-           w * 4);
+    memcpy(patch + 2 + j * w, src + j * stride, w * 4);
   }
   bool ok = zx_truth(
       zr_window_request("drawTextureRegion", (int)s->id, w, zr_bytes(patch, size)));
   free(patch);
   return ok;
+}
+
+static inline bool zr_send_region(zr_surface *s) {
+  const Color *src = s->pixels.data;
+  int stride = s->pixels.width;
+  return zr_send_pixels(s, s->dirty_x, s->dirty_y, s->dirty_w, s->dirty_h,
+                        src + s->dirty_y * stride + s->dirty_x, stride);
 }
 
 static inline bool zr_send_texture(zr_surface *s) {
@@ -331,6 +342,23 @@ static inline void zr_remote_close(void) {
 }
 
 static inline void zr_screen_local(void) {
+}
+
+static inline bool zr_send_texture(zr_surface *s) {
+  (void)s;
+  return false;
+}
+
+static inline bool zr_send_pixels(zr_surface *s, int x, int y, int w, int h,
+                                  const void *pixels, int stride) {
+  (void)s;
+  (void)x;
+  (void)y;
+  (void)w;
+  (void)h;
+  (void)pixels;
+  (void)stride;
+  return false;
 }
 
 static inline void zr_gpu_close(void) {

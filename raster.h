@@ -416,6 +416,10 @@ static inline void zr_triangle(Image im, zr_vertex a, zr_vertex b, zr_vertex c,
   int y0 = fmax(0, floor(fmin(a.p.y, fmin(b.p.y, c.p.y)))),
       y1 = fmin(im.height, ceil(fmax(a.p.y, fmax(b.p.y, c.p.y))));
   zr_surface *tex = zr_find(zr_texture_id);
+  if (tex && !tex->pixels.data) {
+    TraceLog(LOG_ERROR, "A texture kept in the window cannot be drawn in memory");
+    return;
+  }
   zr_footprint fp = {0};
   if (tex && (tex->pixels.mipmaps > 1 || tex->anisotropy > 1)) {
     float su = (b.uv.x - a.uv.x) * tex->pixels.width,
@@ -622,7 +626,7 @@ static inline bool zr_rectangle(Image im, const zr_vertex *v) {
   if (zr_texture_id != 1) {
     zr_surface *tex = zr_find(zr_texture_id);
     zr_uv_plane uv;
-    if (!tex || tex->filter != TEXTURE_FILTER_POINT || tex->anisotropy > 1 ||
+    if (!tex || !tex->pixels.data || tex->filter != TEXTURE_FILTER_POINT || tex->anisotropy > 1 ||
         tex->pixels.mipmaps != 1 ||
         tex->pixels.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8 ||
         tex->pixels.data == im.data || !zr_quad_plane(im, v, &uv)) {

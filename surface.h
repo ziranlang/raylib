@@ -30,6 +30,9 @@ static inline void zr_screen_local(void);
 static inline void zr_texture_changes(zr_surface *s);
 static inline void zr_texture_dirty(zr_surface *s, int x, int y, int w, int h);
 static inline void zr_texture_closes(zr_surface *s);
+static inline bool zr_send_texture(zr_surface *s);
+static inline bool zr_send_pixels(zr_surface *s, int x, int y, int w, int h,
+                                  const void *pixels, int stride);
 static inline bool zr_remote_clear(Color c);
 static inline void zr_gpu_close(void);
 
@@ -231,7 +234,7 @@ static inline void GenTextureMipmaps(Texture2D *texture) {
     return;
   }
   zr_surface *s = zr_find(texture->id);
-  if (!s) {
+  if (!s || !s->pixels.data) {
     return;
   }
   zr_texture_changes(s);
@@ -264,7 +267,7 @@ static inline void UnloadTexture(Texture2D t) {
 
 static inline Image LoadImageFromTexture(Texture2D t) {
   zr_surface *s = zr_find(t.id);
-  if (!s) {
+  if (!s || !s->pixels.data) {
     return (Image){0};
   }
   Image im = ImageCopy(s->pixels);
@@ -318,7 +321,7 @@ static inline Image ZrBeginTextureEdit(Texture2D t) {
 
 static inline void ZrEndTextureEdit(Texture2D t, Rectangle changed) {
   zr_surface *s = zr_find(t.id);
-  if (!s) {
+  if (!s || !s->pixels.data) {
     return;
   }
   int x = changed.x, y = changed.y, w = changed.width, h = changed.height;
@@ -330,6 +333,27 @@ static inline void ZrEndTextureEdit(Texture2D t, Rectangle changed) {
   }
 }
 
+/* Ziran extension. A GPU window holds its own copy of each texture it draws.
+ * Free the one in memory once the window has it. The texture still draws and
+ * takes UpdateTexture and UpdateTextureRec. It can no longer be edited in
+ * place, read back or drawn into a render texture. False leaves the texture as
+ * it was, which is what every other window does. */
+static inline bool ZrKeepTextureInWindow(Texture2D t) {
+  zr_surface *s = zr_find(t.id);
+  if (!s || !zr_gpu2d_window || s->target || s->pixels.mipmaps != 1 ||
+      s->pixels.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
+    return false;
+  }
+  if (s->pixels.data) {
+    if (!zr_send_texture(s)) {
+      return false;
+    }
+    UnloadImage(s->pixels);
+    s->pixels.data = NULL;
+  }
+  return true;
+}
+
 static inline void UpdateTextureRec(Texture2D t, Rectangle rec, const void *p) {
   zr_surface *s = zr_find(t.id);
   if (!s || !p) {
@@ -339,6 +363,12 @@ static inline void UpdateTextureRec(Texture2D t, Rectangle rec, const void *p) {
   int x = rec.x, y = rec.y, w = rec.width, h = rec.height,
       step = GetPixelDataSize(1, 1, im.format);
   if (x < 0 || y < 0 || w < 1 || h < 1 || w > im.width - x || h > im.height - y) {
+    return;
+  }
+  if (!im.data) {
+    if (!zr_send_pixels(s, x, y, w, h, p, w)) {
+      TraceLog(LOG_ERROR, "Could not update a texture of the window");
+    }
     return;
   }
   if (s->target || im.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {

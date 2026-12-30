@@ -18,6 +18,9 @@ static bool check_updates(void) {
   }
   ((Color *)view.data)[11] = BLUE;
   ZrEndTextureEdit(texture, (Rectangle){2, 3, 1, 1});
+  if (ZrKeepTextureInWindow(texture)) {
+    return false; /* there is no window to hold it */
+  }
   im = LoadImageFromTexture(texture);
   UnloadTexture(texture);
   Color expected[] = {BLACK, BLACK, BLACK, RED,   RED,   GREEN,
