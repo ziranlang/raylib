@@ -22,9 +22,10 @@ static inline zx_value zr_window_query(const char *operation, int x, int y) {
 }
 
 static inline void zr_window_sleep(double seconds) {
-  if (zr_host_window && seconds >= 0.001) {
-    zr_window_request("sleep", seconds < 1 ? (int)(seconds * 1000) : 1000, 0,
-                      zx_null());
+  /* Milliseconds and the microseconds after them. */
+  int us = seconds < 1 ? (int)(seconds * 1e6) : 1000000;
+  if (zr_host_window && us) {
+    zr_window_request("sleep", us / 1000, us % 1000, zx_null());
   }
 }
 
